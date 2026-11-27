@@ -57,7 +57,8 @@ python -m http.server 8123
 ├── CONFIG.md           # 配置字段说明
 ├── DEPLOY.md           # 部署说明
 ├── DESIGN.md           # 系统设计文档
-└── WORKBUDDY_INTEGRATION.md  # WorkBuddy 接入方案
+├── WORKBUDDY_INTEGRATION.md  # WorkBuddy 接入方案
+└── CHANNEL_INTEGRATION.md    # 微信/企微真实接入路线图（后续落地用）
 ```
 
 ---
