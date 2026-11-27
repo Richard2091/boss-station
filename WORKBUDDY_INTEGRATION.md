@@ -67,10 +67,13 @@ WorkBuddy 提供三类扩展机制，都能把工作台能力接进来：
 
 无论老板在网页还是 WorkBuddy 里确认，都走同一个 `confirm_draft` 工具，写入同一份审计记录。保证「确认闸门」不会因为入口不同而绕过。
 
-当前 MCP Server 有两套数据后端，按阶段选用：
+MCP Server 已迁移到**真实态**：5 个工具通过 HTTP 调用 `backend/` API（`/api/metrics`、`/api/chat`、`/api/drafts`、`/api/audit`、`/api/brand`），草稿与审计落库，网页端与 MCP 端共享同一数据源，租户隔离一致。5 个工具签名不变，老板用法不变。
 
-- **演示态**：草稿和审计存在 `mcp-server/state.json`，零依赖，适合给客户演示。
-- **真实态**：MCP 工具改为 HTTP 调用 `backend/` 的 API（`/api/drafts`、`/api/audit`），草稿与审计落 PostgreSQL，网页端与 MCP 端共享同一数据源，租户隔离一致。迁移时 5 个工具签名不变，老板用法不变。
+- **前置**：后端必须先启动（`uvicorn app.main:app --port 8000`）。未启动时工具会返回明确错误提示，而不是静默失败。
+- **鉴权**：MCP 用服务账号登录拿 JWT，账号/租户通过环境变量配置（见 4.2）。
+- **共享验证**：在 WorkBuddy 里确认草稿后，网页端刷新即可看到消息流更新和审计记录——两端不再是各自独立的状态。
+
+> 历史：演示态曾用 `state.json` 存草稿/审计。现已废弃，配置片段里不再需要它。
 
 ### 3.3 复用配置
 
@@ -80,14 +83,24 @@ MCP Server 直接读取 `config.js`（通过 Node 加载），和网页端共享
 
 ## 4. 配置与启用
 
-### 4.1 安装依赖
+### 4.1 前置条件与依赖
+
+MCP Server 现在调后端 API，**必须先启动后端**：
+
+```bash
+cd backend
+.venv\Scripts\activate
+uvicorn app.main:app --port 8000     # 确认 http://127.0.0.1:8000/health 返回 ok
+```
+
+再装 MCP 依赖：
 
 ```bash
 cd mcp-server
 npm install
 ```
 
-依赖 `@modelcontextprotocol/sdk`，用 stdio 传输。
+依赖 `@modelcontextprotocol/sdk`，用 stdio 传输；HTTP 调用用 Node 内置 fetch，无额外依赖。
 
 ### 4.2 注册到 WorkBuddy
 
@@ -104,13 +117,21 @@ npm install
   "mcpServers": {
     "boss-workbench": {
       "command": "C:/Users/Windows/.workbuddy/binaries/node/versions/22.22.2-6/node",
-      "args": ["C:/Users/Windows/WorkBuddy/spaces/2026_11_27_14-52-24/mcp-server/server.js"]
+      "args": ["C:/Users/Windows/WorkBuddy/spaces/2026_11_27_14-52-24/mcp-server/server.js"],
+      "env": {
+        "WORKBENCH_API_BASE": "http://127.0.0.1:8000",
+        "WORKBENCH_TENANT": "default",
+        "WORKBENCH_USER": "admin",
+        "WORKBENCH_PASSWORD": "admin123"
+      }
     }
   }
 }
 ```
 
 > **为什么用 node 绝对路径**：WorkBuddy 拉起 MCP 进程时不一定继承终端 PATH，写绝对路径可避免「找不到 node」。若你本机 node 在别处，用 `where node` 查后替换。已验证该绝对路径能正常拉起 server 并跑通 5 个工具。
+>
+> **env 说明**：`WORKBENCH_API_BASE` 是后端地址；`WORKBENCH_TENANT` / `USER` / `PASSWORD` 是服务账号（种子脚本创建，`admin/admin123`）。换客户租户时改 `WORKBENCH_TENANT` 即可。密码写在配置里仅适合本地/内网演示，生产应改用专用服务账号并加密存储。
 >
 > Windows 路径用正斜杠，或用双反斜杠转义。已有其他 server 时，把它们一起放进 `mcpServers`，不要覆盖。
 
@@ -137,11 +158,14 @@ npm install
 
 ```
 mcp-server/
-├── package.json     # 依赖声明
-└── server.js        # MCP Server 实现（5 个工具）
+├── package.json              # 依赖声明
+├── server.js                 # MCP Server 实现（5 个工具）
+├── api-client.js             # 后端 API 客户端（服务账号登录 + token 复用）
+├── test-client.js            # 端到端验证脚本
+└── mcp-config.snippet.json   # WorkBuddy 配置片段
 ```
 
-示例server用 stdio 与 WorkBuddy 通信，状态存在同级 `state.json`。
+MCP Server 用 stdio 与 WorkBuddy 通信，用 HTTP 与 `backend/` 通信；草稿/审计等状态在后端数据库，不再存本地文件。
 
 ---
 
@@ -175,13 +199,13 @@ Skill 适合做**流程化场景**，比如「生成月度经营报告」：
 
 ## 8. 落地建议
 
-| 阶段 | 动作 |
-|---|---|
-| 演示期（当前） | 跑通 MCP Server 示例，给客户演示「在 WorkBuddy 里查数+确认」 |
-| 真实落地 | state.json 换成客户内网数据库；网页端与 MCP 端共享数据源 |
-| 规模化 | 按客户订阅开通工具集；Connector 接真实系统；Skill 沉淀行业场景 |
+| 阶段 | 动作 | 状态 |
+|---|---|---|
+| 演示期 | 跑通 MCP Server，给客户演示「在 WorkBuddy 里查数+确认」 | 已完成 |
+| 真实落地 | MCP 改调 backend API，草稿/审计落库，网页端与 MCP 端共享数据源 | 已完成 |
+| 规模化 | 按客户订阅开通工具集；Connector 接真实系统；Skill 沉淀行业场景 | 待做 |
 
-**优先级**：先把 MCP Server 跑通（半天可验证），这是 WorkBuddy 办公场景的关键拼图；Connector 和 Skill 等拿到真实客户环境后再接。
+**优先级**：MCP ↔ 后端共享数据源已打通，当前瓶颈在客户真实数据接入（阶段 3）和智能层升级（阶段 4）。Connector 和 Skill 等拿到真实客户环境后再接。
 
 ---
 

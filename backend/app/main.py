@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from . import models
 from .database import engine
-from .routers import auth, metrics, assistant, drafts, messages, audit, knowledge
+from .routers import auth, metrics, assistant, drafts, messages, audit, knowledge, brand
 
 models.Base.metadata.create_all(bind=engine)
 
@@ -28,6 +28,7 @@ app.add_middleware(
 
 PREFIX = "/api"
 app.include_router(auth.router, prefix=PREFIX)
+app.include_router(brand.router, prefix=PREFIX)
 app.include_router(metrics.router, prefix=PREFIX)
 app.include_router(assistant.router, prefix=PREFIX)
 app.include_router(drafts.router, prefix=PREFIX)

@@ -56,6 +56,12 @@ python test_api.py
 - **审计**：确认发送、放弃草稿都经 `write_audit` 统一写入，可回溯
 - **L2 闸门**：草稿默认 `pending`，只有 `confirm` 才会更新消息流
 
+## 与 MCP Server 协作
+
+`../mcp-server/` 的 5 个工具全部通过 HTTP 调本服务的 API，**必须保持本服务运行**。
+MCP 用服务账号登录（`admin/admin123`）拿 JWT，配置见 `../mcp-server/mcp-config.snippet.json`。
+网页端与 MCP 端共享同一份草稿与审计：在 WorkBuddy 里确认草稿后，网页刷新即可看到。
+
 ## 阶段演进
 
 - 阶段四：把 `assistant_engine.get_response`（规则匹配）换成 LLM + 向量 RAG，路由层不用改

@@ -1,5 +1,5 @@
 /**
- * 老板智能工作台 MCP Server（演示版）
+ * 老板智能工作台 MCP Server（真实态）
  *
  * 让老板在 WorkBuddy 对话里直接调用工作台能力：
  *   - get_dashboard_metrics   查经营指标
@@ -9,68 +9,19 @@
  *   - get_audit_log           查审计记录
  *
  * 传输方式：stdio（WorkBuddy 拉起本进程，通过标准输入输出通信）
+ * 数据来源：HTTP 调用 backend API（与网页端共享同一数据源和审计）
+ * 启动前：确保后端已启动（uvicorn app.main:app --port 8000）
  */
 
-const path = require('path');
-const fs = require('fs');
 const { Server } = require('@modelcontextprotocol/sdk/server/index.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const {
   CallToolRequestSchema,
   ListToolsRequestSchema
 } = require('@modelcontextprotocol/sdk/types.js');
+const api = require('./api-client');
 
-/* ---------- 加载工作台配置（与网页端共用 config.js） ---------- */
-const CONFIG_PATH = path.resolve(__dirname, '..', 'config.js');
-global.window = {};                       // config.js 用 window.CONFIG，Node 下造一个
-delete require.cache[require.resolve(CONFIG_PATH)];
-require(CONFIG_PATH);
-const C = global.window.CONFIG;
-
-/* ---------- 轻量状态存储（演示版用 JSON 文件，落地时换数据库） ---------- */
-const STATE_PATH = path.join(__dirname, 'state.json');
-function loadState() {
-  try {
-    return JSON.parse(fs.readFileSync(STATE_PATH, 'utf8'));
-  } catch {
-    return { drafts: [], audit: [], replies: {} };
-  }
-}
-function saveState(state) {
-  fs.writeFileSync(STATE_PATH, JSON.stringify(state, null, 2), 'utf8');
-}
-let state = loadState();
-
-function now() {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-/* ---------- 分身回答逻辑（与 app.js 的 getResponse 保持一致） ---------- */
-function getResponse(q) {
-  for (const rule of C.assistant.rules) {
-    if ((rule.match || []).some(k => q.includes(k))) {
-      const resp = { answer: rule.answer, sources: rule.sources };
-      if (rule.draft) {
-        const id = 'd' + Date.now();
-        const draft = { id, ...rule.draft, createdAt: now() };
-        state.drafts.push(draft);
-        saveState(state);
-        resp.draft = draft;
-      }
-      return resp;
-    }
-  }
-  const fb = C.assistant.fallback;
-  return { answer: fb.answer, sources: fb.sources };
-}
-
-/* ---------- MCP Server ---------- */
-const server = new Server(
-  { name: 'boss-workbench', version: '0.1.0' },
-  { capabilities: { tools: {} } }
-);
-
+/* ---------- 工具定义（签名与演示态完全一致） ---------- */
 const TOOLS = [
   {
     name: 'get_dashboard_metrics',
@@ -107,36 +58,43 @@ const TOOLS = [
   }
 ];
 
+const server = new Server(
+  { name: 'boss-workbench', version: '0.3.0' },
+  { capabilities: { tools: {} } }
+);
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+
+function fmtTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args } = request.params;
-
   try {
     if (name === 'get_dashboard_metrics') {
-      const lines = C.metrics.kpis.map(k =>
-        `- ${k.label}: ${k.value}（${k.change}，${k.foot}）`
-      );
-      const regions = C.metrics.regions.map(r =>
-        `${r.name} ${r.value}%`
-      ).join('、');
+      const [m, brand] = await Promise.all([api.get('/api/metrics'), api.get('/api/brand')]);
+      const lines = m.kpis.map(k => `- ${k.label}: ${k.value}（${k.change}，${k.foot}）`);
+      const regions = (m.regions || []).map(r => `${r.name} ${r.value}%`).join('、');
       return txt([
-        `【${C.brand.company} · 经营指标】`,
+        `【${brand.company} · 经营指标】`,
         ...lines,
         '',
-        `大区达成率：${regions}`,
-        `数据更新时间：${C.brand.syncTime}`
+        `大区达成率：${regions || '—'}`,
+        `数据更新时间：今日`
       ].join('\n'));
     }
 
     if (name === 'ask_assistant') {
       const q = (args && args.question) || '';
       if (!q) return txt('请提供问题内容。');
-      const resp = getResponse(q);
-      let out = [`【数字分身 · ${C.assistant.botName}】`, resp.answer];
-      if (resp.sources && resp.sources.length) {
-        out.push('', '检索来源：' + resp.sources.join('、'));
-      }
+      const [resp, brand] = await Promise.all([
+        api.post('/api/chat', { question: q }),
+        api.get('/api/brand'),
+      ]);
+      const out = [`【数字分身 · ${brand.botName}】`, resp.answer];
+      if (resp.sources && resp.sources.length) out.push('', '检索来源：' + resp.sources.join('、'));
       if (resp.draft) {
         out.push('', '◆ 已生成待确认草稿（id: ' + resp.draft.id + '）');
         out.push('  内容：' + resp.draft.text);
@@ -147,39 +105,34 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'list_pending_drafts') {
-      state = loadState();
-      if (!state.drafts.length) return txt('当前没有待确认的草稿。');
-      const lines = state.drafts.map(d =>
-        `- [${d.id}] 发送给：${d.target}\n  内容：${d.text}\n  生成时间：${d.createdAt || '—'}`
+      const drafts = await api.get('/api/drafts');
+      if (!drafts.length) return txt('当前没有待确认的草稿。');
+      const lines = drafts.map(d =>
+        `- [${d.id}] 发送给：${d.target}\n  内容：${d.text}\n  生成时间：${fmtTime(d.created_at)}`
       );
       return txt(['【待确认草稿】', ...lines].join('\n'));
     }
 
     if (name === 'confirm_draft') {
       const draftId = args && args.draftId;
-      state = loadState();
-      const idx = state.drafts.findIndex(d => d.id === draftId);
-      if (idx < 0) return txt(`未找到草稿 ${draftId}，请先用 list_pending_drafts 查看待确认列表。`);
-      const d = state.drafts[idx];
-      state.drafts.splice(idx, 1);
-      state.replies[d.streamIdx || 0] = d.text;
-      state.audit.unshift({ action: '发送消息', detail: `收件人：${d.target}`, time: now() });
-      saveState(state);
-      return txt(`已确认发送草稿 [${draftId}]。\n收件人：${d.target}\n该操作已写入审计日志。`);
+      if (!draftId) return txt('请提供草稿 id。');
+      const result = await api.post(`/api/drafts/${draftId}/confirm`);
+      return txt(`已确认发送草稿 [${draftId}]。\n${result.message}`);
     }
 
     if (name === 'get_audit_log') {
-      state = loadState();
-      if (!state.audit.length) return txt('暂无操作记录。');
-      const lines = state.audit.map(a =>
-        `- ${a.time}　${a.action} · ${a.detail}（经老板确认后执行）`
+      const logs = await api.get('/api/audit');
+      if (!logs.length) return txt('暂无操作记录。');
+      const lines = logs.map(a =>
+        `- ${fmtTime(a.created_at)}　${a.action} · ${a.detail || ''}（经老板确认后执行）`
       );
       return txt(['【审计留痕】', ...lines].join('\n'));
     }
 
     return txt(`未知工具：${name}`);
   } catch (err) {
-    return txt(`执行出错：${err.message}`);
+    // 后端不可达时给出明确提示，而不是静默失败
+    return txt(`执行出错：${err.message}\n请确认后端服务已启动（http://127.0.0.1:8000/health）。`);
   }
 });
 
@@ -187,7 +140,6 @@ function txt(text) {
   return { content: [{ type: 'text', text }] };
 }
 
-/* ---------- 启动 ---------- */
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
