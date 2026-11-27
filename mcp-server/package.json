@@ -1,0 +1,13 @@
+{
+  "name": "boss-workbench-mcp",
+  "version": "0.1.0",
+  "description": "老板智能工作台 MCP Server - 让 WorkBuddy 能查指标、问分身、确认草稿、看审计",
+  "type": "commonjs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0"
+  }
+}

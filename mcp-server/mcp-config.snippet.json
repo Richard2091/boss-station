@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "boss-workbench": {
+      "command": "C:/Users/Windows/.workbuddy/binaries/node/versions/22.22.2-6/node",
+      "args": [
+        "C:/Users/Windows/WorkBuddy/spaces/2026_11_27_14-52-24/mcp-server/server.js"
+      ]
+    }
+  }
+}

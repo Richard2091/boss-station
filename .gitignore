@@ -1,0 +1,5 @@
+node_modules/
+mcp-server/state.json
+.workbuddy/
+*.log
+.DS_Store
