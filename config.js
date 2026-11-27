@@ -80,6 +80,17 @@ window.CONFIG = {
     ]
   },
 
+  /* 提效测算基准（分钟）—— 用于演示 AI 带来的效率提升，按实际提问轮次累计
+   * manualMinutes: 人工完成同类任务（查数+拟回复）的平均耗时
+   * botMinutes:    分身完成同类任务的平均耗时
+   * dailyQuestions: 老板日均提问次数，用于测算每日/每月节省 */
+  efficiency: {
+    manualMinutes: 12,
+    botMinutes: 1,
+    dailyQuestions: 20,
+    note: '按查经营数据 + 拟对外回复的同类任务估算，仅供参考'
+  },
+
   /* 数字分身 —— 快捷问题、权限、回复规则、兜底话术
    * 规则匹配：match 中任一关键词命中即触发；draft 存在时生成待确认草稿 */
   assistant: {

@@ -72,6 +72,13 @@ window.CONFIG = {
     ]
   },
 
+  efficiency: {
+    manualMinutes: 10,
+    botMinutes: 1,
+    dailyQuestions: 25,
+    note: '按查门店数据 + 拟会员回复的同类任务估算，仅供参考'
+  },
+
   assistant: {
     botName: '小悦',
     botHeadSub: '已接入知识库、POS 与会员数据',

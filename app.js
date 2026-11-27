@@ -244,6 +244,24 @@ function renderSession() {
     <div class="stat-line"><span>待确认草稿</span><span>${state.drafts.length}</span></div>`;
   $('permList').innerHTML = DATA.permList.map(p => `
     <div class="perm-item"><svg class="perm-check" width="15" height="15"><use href="#i-check"/></svg>${p}</div>`).join('');
+  renderEfficiency();
+}
+
+/* 提效测算：按实际提问轮次累计节省，另给日均/月均预估 */
+function renderEfficiency() {
+  const e = C.efficiency;
+  if (!e) { $('efficiencyCard').style.display = 'none'; return; }
+  const perSave = Math.max(0, e.manualMinutes - e.botMinutes);
+  const saved = state.chatCount * perSave;
+  const daySave = e.dailyQuestions * perSave;
+  const monthSave = daySave * 22;
+  const fmt = m => m >= 60 ? `${(m / 60).toFixed(1)} 小时` : `${m} 分钟`;
+  $('efficiencyBox').innerHTML = `
+    <div class="stat-line"><span>本次已节省</span><span style="color:var(--up)">${fmt(saved)}</span></div>
+    <div class="stat-line"><span>单次耗时（人工→分身）</span><span>${e.manualMinutes}→${e.botMinutes} 分钟</span></div>
+    <div class="stat-line"><span>按日均 ${e.dailyQuestions} 次估算</span><span>每日省 ${fmt(daySave)}</span></div>
+    <div class="stat-line"><span>每月（22 工作日）</span><span style="color:var(--up)">${fmt(monthSave)}</span></div>
+    <div style="font-size:10.5px;color:var(--text-3);line-height:1.6;margin-top:10px">${e.note}</div>`;
 }
 
 /* ============ 知识库 ============ */
