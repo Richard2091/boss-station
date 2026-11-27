@@ -97,8 +97,9 @@ channel_bindings 渠道绑定（企微/微信账号映射）
 
 ### 阶段 5：渠道层
 - 企微官方 API：收发消息、审批、日程
-- WorkBuddy MCP 升级为调后端 API
-- **产出**：老板在企微 / WorkBuddy 里直接用
+- WorkBuddy MCP 升级为调后端 API（工具签名不变，5 个工具对接 `/api/*`）
+- **WorkBuddy 角色**：入口 + 大脑，不是完整分身。人格灌输（措辞样本 / 历史决策 / 术语表）按 `WORKBUDDY_INTEGRATION.md` 第 9 节配置；L2 闸门与审计由本后端提供，两者分工不可互相替代
+- **产出**：老板在企微 / WorkBuddy 里直接用；标品交付仍以网页工作台为主入口，WorkBuddy 为补充入口
 
 ### 阶段 6：加固
 - 金额 / 对外承诺类动作强制二次确认
