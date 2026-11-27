@@ -69,6 +69,88 @@ window.CONFIG = {
     ]
   },
 
+  /* 数据接入 —— 客户业务系统数据源，经 DataSourceAdapter 统一映射
+   * status: connected 已连接 / ready 待接入 / paused 未启用
+   * 注意：真实连接凭证只在后端租户配置中，前端只展示非敏感元信息 */
+  dataSources: {
+    summary: '4 个系统已接入，经适配层统一映射为标准经营字段',
+    items: [
+      { name: '财务系统', short: '财务', code: 'FIN', color: 'var(--primary-bg)', tc: 'var(--primary-strong)',
+        vendor: '用友 U9 Cloud', status: 'connected', sync: '09:30', cadence: '每 30 分钟', records: '12,480',
+        adapter: 'FinanceAdapter', desc: '总账、应收应付、现金流月报',
+        fields: ['营业收入', '净利润', '经营现金流', '回款率'] },
+      { name: 'ERP 系统', short: 'ERP', code: 'ERP', color: 'var(--purple-bg)', tc: 'var(--purple)',
+        vendor: 'SAP S/4HANA', status: 'connected', sync: '09:30', cadence: '每 30 分钟', records: '38,152',
+        adapter: 'ErpAdapter', desc: '订单、库存、供应链与交付进度',
+        fields: ['新增订单', '库存预警', '交付进度'] },
+      { name: 'CRM 系统', short: 'CRM', code: 'CRM', color: 'var(--down-bg)', tc: 'var(--down)',
+        vendor: '纷享销客', status: 'connected', sync: '09:28', cadence: '每 15 分钟', records: '6,904',
+        adapter: 'CrmAdapter', desc: '客户、商机、跟进记录与回款计划',
+        fields: ['商机编号', '客户续约', '大区达成率'] },
+      { name: '项目管理系统', short: '项目', code: 'PMS', color: 'var(--amber-bg)', tc: 'var(--amber)',
+        vendor: '内部自研', status: 'connected', sync: '09:00', cadence: '每小时', records: '1,236',
+        adapter: 'ProjectAdapter', desc: '项目里程碑、任务与风险台账',
+        fields: ['投产进度', '里程碑', '风险事项'] },
+      { name: '人力系统', short: 'HR', code: 'HR', color: 'var(--surface-2)', tc: 'var(--text-2)',
+        vendor: '北森 HCM', status: 'ready', sync: '—', cadence: '待配置', records: '—',
+        adapter: 'HrAdapter（待实现）', desc: '组织架构、招聘审批与薪资方案',
+        fields: ['招聘审批', '组织架构'] }
+    ],
+    /* 字段映射：客户系统字段 → 标准字段，换客户只改映射不改代码 */
+    mapping: [
+      { field: '营业收入', from: '财务系统 · 总账科目 6001/6002', adapter: 'fetch_metrics()' },
+      { field: '回款率', from: '财务系统 · 应收账龄表 + ERP · 收款单', adapter: 'fetch_metrics()' },
+      { field: '新增订单', from: 'ERP · 销售订单主表', adapter: 'fetch_metrics()' },
+      { field: '大区达成率', from: 'CRM · 商机金额按大区汇总', adapter: 'fetch_metrics()' },
+      { field: '消息来源', from: '企微 / 微信客服回调', adapter: 'fetch_messages()' }
+    ]
+  },
+
+  /* 业务连接器 —— 外部系统与渠道的接入载体
+   * status: active 已启用 / pending 待启用 / fallback 降级方案
+   * 凭证不进前端：auth 字段只写凭证类型说明，不写具体值 */
+  connectors: {
+    summary: '5 个连接器已启用，所有对外动作统一走 L2 确认闸门',
+    items: [
+      { name: '企业微信 · 智能机器人', short: '企微机器人', code: 'WB', color: 'var(--down-bg)', tc: 'var(--down)',
+        status: 'active', phase: '阶段 1', official: true, scope: '企业内部单聊 / 内部群',
+        auth: 'BotID + Secret（仅存后端）', transport: 'WebSocket 长连接，无需公网 IP',
+        desc: '老板在企微直接问分身，流式回答，回复仍走 L2 确认',
+        abilities: ['收发消息', '流式问答', '模板卡片确认'] },
+      { name: '企业微信 · 自建应用', short: '企微应用', code: 'WA', color: 'var(--down-bg)', tc: 'var(--down)',
+        status: 'active', phase: '阶段 2', official: true, scope: '企业内部成员',
+        auth: 'corpid + corpsecret（仅存后端）', transport: '回调 URL + Token / EncodingAESKey',
+        desc: '把行动卡（待审批 / 风险 / 日程）推送到企微应用消息',
+        abilities: ['审批推送', '日程待办', '通讯录同步'] },
+      { name: 'WorkBuddy MCP Server', short: 'WorkBuddy', code: 'WB', color: 'var(--purple-bg)', tc: 'var(--purple)',
+        status: 'active', phase: '已上线', official: true, scope: 'WorkBuddy 对话',
+        auth: '用户在平台侧授权', transport: 'MCP over HTTP，调用后端 /api/*',
+        desc: '在 WorkBuddy 对话中查数、问分身、确认草稿，与网页端共用数据源',
+        abilities: ['经营指标查询', '分身问答', '草稿确认'] },
+      { name: '群机器人 Webhook', short: '群通知', code: 'WK', color: 'var(--amber-bg)', tc: 'var(--amber)',
+        status: 'active', phase: '通知出口', official: true, scope: '内部群',
+        auth: 'Webhook Key（仅存后端）', transport: '单向 HTTP POST',
+        desc: '定时推送待确认草稿数、风险事项与当日审计摘要，仅通知不收发业务消息',
+        abilities: ['风险播报', '待办提醒', '审计摘要'] },
+      { name: '微信客服', short: '微信客服', code: 'KF', color: 'var(--primary-bg)', tc: 'var(--primary-strong)',
+        status: 'pending', phase: '阶段 4', official: true, scope: '外部微信客户',
+        auth: '客服账号 + 自建应用授权', transport: '官方 API，由企微接管',
+        desc: '外部客户咨询汇入消息中心，确认后经客服会话回复；按客户需求启用',
+        abilities: ['外部客户咨询', '来源归一', '确认后回发'] },
+      { name: '个人微信', short: '个人微信', code: 'WX', color: 'var(--surface-2)', tc: 'var(--text-2)',
+        status: 'fallback', phase: '降级方案', official: false, scope: '—',
+        auth: '无官方 API', transport: '人工转发 / 粘贴到企微',
+        desc: '个人微信无合法程序化收发接口，只做人工转发降级，不用外挂、不碰协议',
+        abilities: ['人工转发', '粘贴汇入'] }
+    ],
+    principles: [
+      '凭证只存后端环境变量 / 加密字段，绝不进前端 config.js',
+      '所有渠道入站消息先落库再进分身，保证消息中心与审计完整',
+      '回复只能由确认草稿触发，连接器不允许绕过 L2 闸门直接发送',
+      'external_id 幂等去重，企微回调重试不产生重复消息'
+    ]
+  },
+
   /* 消息流 */
   messages: {
     stream: [

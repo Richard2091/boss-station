@@ -63,6 +63,8 @@ const viewTitles = {
   assistant: ['数字分身', '检索知识库与业务数据，生成草稿经确认后执行'],
   knowledge: ['本地知识库', '文档本地存储，检索可追溯来源'],
   messages: ['消息中心', '企微为主入口 · 个人微信经转发汇入'],
+  sources: ['数据接入', '业务系统经适配层统一映射为标准经营字段'],
+  connectors: ['业务连接器', '外部系统接入载体 · 所有对外动作走 L2 闸门'],
   audit: ['审计留痕', '全量操作记录，可回溯']
 };
 document.querySelectorAll('.nav-item').forEach(item => {
@@ -444,6 +446,138 @@ function renderPending() {
     </div>`).join('');
 }
 
+/* ============ 数据接入 ============ */
+/* 运行态副本：测试连接 / 手动同步只改内存，不写回配置（换客户仍只改 config.js） */
+state.sourceRuntime = {};
+state.connectorRuntime = {};
+
+function renderSources() {
+  const cfg = C.dataSources;
+  if (!cfg) return;
+  const items = cfg.items || [];
+  const count = s => items.filter(i => i.status === s).length;
+  const stats = [
+    { n: items.length, l: '接入系统' },
+    { n: count('connected'), l: '已连接' },
+    { n: items.reduce((a, i) => a + (i.fields?.length || 0), 0), l: '标准字段' },
+    { n: count('ready') + count('paused'), l: '待接入 / 未启用' }
+  ];
+  $('sourceStats').innerHTML = stats.map(s => `
+    <div class="card kb-stat"><div class="kb-stat-num">${s.n}</div><div class="kb-stat-label">${s.l}</div></div>`).join('');
+
+  $('sourceGrid').innerHTML = items.map((s, i) => {
+    const rt = state.sourceRuntime[i] || {};
+    const statusText = { connected: '已连接', ready: '待接入', paused: '未启用' }[s.status] || s.status;
+    const statusCls = { connected: 'st-ok', ready: 'st-ready', paused: 'st-idle' }[s.status] || 'st-idle';
+    const syncTime = rt.sync || s.sync;
+    return `<div class="card source-card">
+      <div class="source-head">
+        <div class="source-icon" style="background:${s.color};color:${s.tc}">${esc(s.short)}</div>
+        <div style="min-width:0;flex:1">
+          <div class="source-name">${esc(s.name)}</div>
+          <div class="source-vendor">${esc(s.vendor)} · ${esc(s.adapter)}</div>
+        </div>
+        <span class="status-pill ${statusCls}"><i></i>${statusText}</span>
+      </div>
+      <div class="source-desc">${esc(s.desc)}</div>
+      <div class="source-fields">${(s.fields || []).map(f => `<span class="field-chip">${esc(f)}</span>`).join('')}</div>
+      <div class="source-meta">
+        <div class="stat-line"><span>最近同步</span><span>${esc(syncTime)}</span></div>
+        <div class="stat-line"><span>同步频率</span><span>${esc(s.cadence)}</span></div>
+        <div class="stat-line"><span>已接入记录</span><span>${esc(s.records)}</span></div>
+      </div>
+      <div class="source-actions">
+        <button class="btn btn-sm" onclick="testSource(${i}, this)">测试连接</button>
+        <button class="btn btn-sm btn-primary" onclick="syncSource(${i})" ${s.status !== 'connected' ? 'disabled' : ''}>立即同步</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  $('mappingBody').innerHTML = (cfg.mapping || []).map(m => `
+    <div class="map-row">
+      <div class="map-field">${esc(m.field)}</div>
+      <div class="map-arrow">←</div>
+      <div class="map-from">${esc(m.from)}</div>
+      <span class="map-adapter">${esc(m.adapter)}</span>
+    </div>`).join('');
+}
+
+async function testSource(i, btn) {
+  const s = (C.dataSources?.items || [])[i];
+  if (!s) return;
+  if (btn) { btn.disabled = true; btn.textContent = '测试中…'; }
+  await sleep(600);
+  const ok = s.status === 'connected';
+  toast(ok ? `${s.name} 连接正常 · 适配层响应成功` : `${s.name} 尚未启用，需先在后端完成适配器配置`);
+  addAudit('测试数据源连接', `${s.name} · ${ok ? '通过' : '未启用'}`);
+  if (btn) { btn.disabled = false; btn.textContent = '测试连接'; }
+}
+
+function syncSource(i) {
+  const s = (C.dataSources?.items || [])[i];
+  if (!s || s.status !== 'connected') return;
+  state.sourceRuntime[i] = { ...(state.sourceRuntime[i] || {}), sync: now() };
+  renderSources();
+  addAudit('手动同步数据源', `${s.name} · 已同步至 ${now()}`);
+  toast(`${s.name} 已同步，驾驶舱指标已刷新`);
+}
+
+/* ============ 业务连接器 ============ */
+function renderConnectors() {
+  const cfg = C.connectors;
+  if (!cfg) return;
+  const items = cfg.items || [];
+  const count = s => items.filter(i => i.status === s).length;
+  const stats = [
+    { n: items.length, l: '连接器' },
+    { n: count('active'), l: '已启用' },
+    { n: count('pending'), l: '待启用' },
+    { n: count('fallback'), l: '降级方案' }
+  ];
+  $('connectorStats').innerHTML = stats.map(s => `
+    <div class="card kb-stat"><div class="kb-stat-num">${s.n}</div><div class="kb-stat-label">${s.l}</div></div>`).join('');
+
+  $('connectorGrid').innerHTML = items.map((c, i) => {
+    const statusText = { active: '已启用', pending: '待启用', fallback: '降级方案' }[c.status] || c.status;
+    const statusCls = { active: 'st-ok', pending: 'st-ready', fallback: 'st-idle' }[c.status] || 'st-idle';
+    return `<div class="card connector-card">
+      <div class="source-head">
+        <div class="source-icon" style="background:${c.color};color:${c.tc}">${esc(c.short.slice(0,2))}</div>
+        <div style="min-width:0;flex:1">
+          <div class="source-name">${esc(c.name)}</div>
+          <div class="source-vendor">${esc(c.phase)} · ${c.official ? '官方接口' : '非官方接口'}</div>
+        </div>
+        <span class="status-pill ${statusCls}"><i></i>${statusText}</span>
+      </div>
+      <div class="source-desc">${esc(c.desc)}</div>
+      <div class="source-fields">${(c.abilities || []).map(a => `<span class="field-chip">${esc(a)}</span>`).join('')}</div>
+      <div class="source-meta">
+        <div class="stat-line"><span>覆盖范围</span><span>${esc(c.scope)}</span></div>
+        <div class="stat-line"><span>凭证方式</span><span>${esc(c.auth)}</span></div>
+        <div class="stat-line"><span>传输方式</span><span>${esc(c.transport)}</span></div>
+      </div>
+      <div class="source-actions">
+        <button class="btn btn-sm" onclick="testConnector(${i})">查看接入状态</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  $('principlesBody').innerHTML = (cfg.principles || []).map((p, i) => `
+    <div class="principle-row"><span class="principle-no">${i + 1}</span><span>${esc(p)}</span></div>`).join('');
+}
+
+function testConnector(i) {
+  const c = (C.connectors?.items || [])[i];
+  if (!c) return;
+  const msg = {
+    active: `${c.name} 已启用 · 出动作经 L2 闸门`,
+    pending: `${c.name} 待启用 · 需客户环境授权后开通`,
+    fallback: `${c.name} 为降级方案 · 仅人工转发，不碰协议`
+  }[c.status] || c.name;
+  toast(msg);
+  addAudit('查看连接器状态', `${c.name} · ${msg.split(' · ')[0]}`);
+}
+
 /* ============ 审计 ============ */
 function renderAudit() {
   if (!state.audit.length) {
@@ -479,6 +613,8 @@ const cmdkCommands = [
   { group: '导航', label: '数字分身', hint: '自然语言提问', icon: '#i-bot', run: () => goView('assistant') },
   { group: '导航', label: '本地知识库', hint: '检索文档与来源', icon: '#i-book', run: () => goView('knowledge') },
   { group: '导航', label: '消息中心', hint: '企微 / 微信消息流', icon: '#i-msg', run: () => goView('messages') },
+  { group: '导航', label: '数据接入', hint: '数据源与字段映射', icon: '#i-database', run: () => goView('sources') },
+  { group: '导航', label: '业务连接器', hint: '系统与渠道接入', icon: '#i-plug', run: () => goView('connectors') },
   { group: '导航', label: '审计留痕', hint: '全量操作记录', icon: '#i-shield', run: () => goView('audit') },
   ...DATA.quickQs.map(q => ({ group: '快捷提问', label: q, hint: '向分身提问', icon: '#i-bot', run: () => { goView('assistant'); botMessage(q); } })),
   { group: '操作', label: '打开本地知识库搜索', hint: '聚焦搜索框', icon: '#i-search', run: () => { goView('knowledge'); $('kbSearch').focus(); } },
@@ -555,6 +691,8 @@ function init() {
   renderKB();
   renderStream();
   renderPending();
+  renderSources();
+  renderConnectors();
   renderAudit();
 
   $('quickQs').innerHTML = DATA.quickQs.map((q, i) => `<button onclick="quickAsk(DATA.quickQs[${i}])">${q}</button>`).join('');

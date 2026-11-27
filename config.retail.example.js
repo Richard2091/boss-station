@@ -63,6 +63,83 @@ window.CONFIG = {
     ]
   },
 
+  /* 数据接入 —— 连锁零售行业的数据源（换客户只改本块） */
+  dataSources: {
+    summary: '4 个系统已接入，经适配层统一映射为零售经营字段',
+    items: [
+      { name: 'POS 系统', short: 'POS', code: 'POS', color: 'var(--primary-bg)', tc: 'var(--primary-strong)',
+        vendor: '银豹连锁版', status: 'connected', sync: '10:15', cadence: '每 15 分钟', records: '86,240',
+        adapter: 'PosAdapter', desc: '门店交易、客单价、支付方式与门店坪效',
+        fields: ['本周GMV', '客单价', '门店客流'] },
+      { name: 'ERP 系统', short: 'ERP', code: 'ERP', color: 'var(--purple-bg)', tc: 'var(--purple)',
+        vendor: '金蝶云星空', status: 'connected', sync: '10:15', cadence: '每 30 分钟', records: '42,718',
+        adapter: 'ErpAdapter', desc: '采购、库存、调拨与临期商品预警',
+        fields: ['库存周转天数', '临期库存', '新品铺货'] },
+      { name: '会员系统', short: '会员', code: 'CRM', color: 'var(--down-bg)', tc: 'var(--down)',
+        vendor: '微盟会员', status: 'connected', sync: '10:12', cadence: '每 15 分钟', records: '213,506',
+        adapter: 'MemberAdapter', desc: '会员画像、积分、复购率与工单',
+        fields: ['会员复购率', '积分工单', '会员投诉'] },
+      { name: '财务系统', short: '财务', code: 'FIN', color: 'var(--amber-bg)', tc: 'var(--amber)',
+        vendor: '用友 T+Cloud', status: 'connected', sync: '09:30', cadence: '每小时', records: '9,862',
+        adapter: 'FinanceAdapter', desc: '门店毛利、费用核销与促销预算',
+        fields: ['毛利率', '促销费用', '门店损益'] },
+      { name: '营运系统', short: '营运', code: 'OPS', color: 'var(--surface-2)', tc: 'var(--text-2)',
+        vendor: '内部自研', status: 'ready', sync: '—', cadence: '待配置', records: '—',
+        adapter: 'OpsAdapter（待实现）', desc: '活动申请、店长日报与巡店记录',
+        fields: ['活动审批', '巡店记录'] }
+    ],
+    mapping: [
+      { field: '本周GMV', from: 'POS · 门店交易汇总', adapter: 'fetch_metrics()' },
+      { field: '毛利率', from: '财务 · 门店毛利周报 + POS · 折扣明细', adapter: 'fetch_metrics()' },
+      { field: '库存周转天数', from: 'ERP · 库存台账', adapter: 'fetch_metrics()' },
+      { field: '会员复购率', from: '会员系统 · 近 90 天订单', adapter: 'fetch_metrics()' },
+      { field: '消息来源', from: '企微 / 微信客服回调', adapter: 'fetch_messages()' }
+    ]
+  },
+
+  /* 业务连接器 —— 凭证不进前端，auth 只写类型说明 */
+  connectors: {
+    summary: '4 个连接器已启用，所有对外动作统一走 L2 确认闸门',
+    items: [
+      { name: '企业微信 · 智能机器人', short: '企微机器人', code: 'WB', color: 'var(--down-bg)', tc: 'var(--down)',
+        status: 'active', phase: '阶段 1', official: true, scope: '企业内部单聊 / 内部群',
+        auth: 'BotID + Secret（仅存后端）', transport: 'WebSocket 长连接，无需公网 IP',
+        desc: '店长在企微直接问分身，流式回答，回复仍走 L2 确认',
+        abilities: ['收发消息', '流式问答', '模板卡片确认'] },
+      { name: '企业微信 · 自建应用', short: '企微应用', code: 'WA', color: 'var(--down-bg)', tc: 'var(--down)',
+        status: 'active', phase: '阶段 2', official: true, scope: '企业内部成员',
+        auth: 'corpid + corpsecret（仅存后端）', transport: '回调 URL + Token / EncodingAESKey',
+        desc: '把行动卡（待审批 / 门店风险 / 日程）推送到企微应用消息',
+        abilities: ['审批推送', '日程待办', '通讯录同步'] },
+      { name: 'WorkBuddy MCP Server', short: 'WorkBuddy', code: 'WB', color: 'var(--purple-bg)', tc: 'var(--purple)',
+        status: 'active', phase: '已上线', official: true, scope: 'WorkBuddy 对话',
+        auth: '用户在平台侧授权', transport: 'MCP over HTTP，调用后端 /api/*',
+        desc: '在 WorkBuddy 对话中查数、问分身、确认草稿，与网页端共用数据源',
+        abilities: ['经营指标查询', '分身问答', '草稿确认'] },
+      { name: '群机器人 Webhook', short: '群通知', code: 'WK', color: 'var(--amber-bg)', tc: 'var(--amber)',
+        status: 'active', phase: '通知出口', official: true, scope: '内部群',
+        auth: 'Webhook Key（仅存后端）', transport: '单向 HTTP POST',
+        desc: '定时推送待确认草稿数、门店风险与当日审计摘要，仅通知不收发业务消息',
+        abilities: ['风险播报', '待办提醒', '审计摘要'] },
+      { name: '微信客服', short: '微信客服', code: 'KF', color: 'var(--primary-bg)', tc: 'var(--primary-strong)',
+        status: 'pending', phase: '阶段 4', official: true, scope: '外部微信客户',
+        auth: '客服账号 + 自建应用授权', transport: '官方 API，由企微接管',
+        desc: '会员咨询汇入消息中心，确认后经客服会话回复；按客户需求启用',
+        abilities: ['会员咨询', '来源归一', '确认后回发'] },
+      { name: '个人微信', short: '个人微信', code: 'WX', color: 'var(--surface-2)', tc: 'var(--text-2)',
+        status: 'fallback', phase: '降级方案', official: false, scope: '—',
+        auth: '无官方 API', transport: '人工转发 / 粘贴到企微',
+        desc: '个人微信无合法程序化收发接口，只做人工转发降级，不用外挂、不碰协议',
+        abilities: ['人工转发', '粘贴汇入'] }
+    ],
+    principles: [
+      '凭证只存后端环境变量 / 加密字段，绝不进前端 config.js',
+      '所有渠道入站消息先落库再进分身，保证消息中心与审计完整',
+      '回复只能由确认草稿触发，连接器不允许绕过 L2 闸门直接发送',
+      'external_id 幂等去重，企微回调重试不产生重复消息'
+    ]
+  },
+
   messages: {
     stream: [
       { name: '刘洋（营运总监）', src: '企微', srcClass: 'src-wecom', time: '09:20', text: '陈总，华东 3 家门店申请周末快闪活动，预算 18 万，是否批准？', source: '营运系统 · 活动申请 AC-118' },

@@ -14,6 +14,8 @@ CONFIG
 ├── metrics     经营指标（KPI / 趋势 / 大区）
 ├── widgets     行动卡（待审批 / 风险 / 重点事项 / 日程）
 ├── knowledge   知识库文档
+├── dataSources 数据接入（数据源 / 字段映射）
+├── connectors  业务连接器（渠道 / 凭证类型 / 接入纪律）
 ├── messages    消息流
 ├── efficiency  提效测算基准（人工/分身耗时、日均提问次数）
 └── assistant   数字分身（名称 / 欢迎语 / 快捷问题 / 权限 / 回复规则）
@@ -117,6 +119,63 @@ trend: {
 | `color` / `tc` | 图标背景色 / 文字色（用 CSS 变量） |
 
 > 当前这些只是卡片数据，没有真实文件。要让文档可点击预览，需按 `DESIGN.md` 补真实文件并加预览逻辑。
+
+---
+
+## dataSources —— 数据接入
+
+数据源卡片与字段映射表。凭证不写在前端，只放非敏感元信息。
+
+```js
+dataSources: {
+  summary: '4 个系统已接入…',
+  items: [{
+    name: '财务系统', short: '财务', code: 'FIN',
+    color: 'var(--primary-bg)', tc: 'var(--primary-strong)',
+    vendor: '用友 U9 Cloud', status: 'connected', sync: '09:30',
+    cadence: '每 30 分钟', records: '12,480',
+    adapter: 'FinanceAdapter', desc: '总账、应收应付…',
+    fields: ['营业收入', '净利润']
+  }],
+  mapping: [{ field: '营业收入', from: '财务系统 · 总账科目 6001', adapter: 'fetch_metrics()' }]
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `status` | `connected` 已连接 / `ready` 待接入 / `paused` 未启用 |
+| `sync` / `cadence` / `records` | 最近同步时间 / 同步频率 / 记录数 |
+| `adapter` | 后端适配器名称（真实实现见 `BACKEND_PLAN.md` 阶段三） |
+| `fields` | 该数据源提供的标准字段，渲染为标签 |
+| `mapping` | 客户系统字段 → 标准字段的映射，换客户时改这里 |
+
+> 页面上的「测试连接」「立即同步」是演示交互：只改浏览器内存状态并写审计日志，不连接真实系统。
+
+---
+
+## connectors —— 业务连接器
+
+```js
+connectors: {
+  summary: '5 个连接器已启用…',
+  items: [{
+    name: '企业微信 · 智能机器人', short: '企微机器人', code: 'WB',
+    color: 'var(--down-bg)', tc: 'var(--down)',
+    status: 'active', phase: '阶段 1', official: true, scope: '企业内部单聊 / 内部群',
+    auth: 'BotID + Secret（仅存后端）', transport: 'WebSocket 长连接',
+    desc: '老板在企微直接问分身…', abilities: ['收发消息', '流式问答']
+  }],
+  principles: ['凭证只存后端…', '回复只能由确认草稿触发…']
+}
+```
+
+| 字段 | 含义 |
+|---|---|
+| `status` | `active` 已启用 / `pending` 待启用 / `fallback` 降级方案 |
+| `phase` / `official` | 落地阶段 / 是否官方接口 |
+| `auth` / `transport` | 凭证类型说明 / 传输方式（**不写真实密钥**） |
+| `abilities` | 能力标签 |
+| `principles` | 接入纪律清单，详见 `CHANNEL_INTEGRATION.md` 第 6 节 |
 
 ---
 
