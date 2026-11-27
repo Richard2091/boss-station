@@ -23,12 +23,17 @@ const state = {
   drafts: [],       // 待确认草稿 {id, text, target}
   msgReplies: {},   // streamIndex -> reply text
   kbFilter: '全部',
-  kbQuery: ''
+  kbQuery: '',
+  busy: false
 };
 
 /* ============ 工具函数 ============ */
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+/* 云能力是否启用：SDK 就绪 + 已登录会话 */
+function isCloud() {
+  return typeof CloudBridge !== 'undefined' && CloudBridge.ready() && !!state.cloudSession;
+}
 function now() {
   const d = new Date();
   return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
@@ -45,6 +50,11 @@ function addAudit(action, detail) {
   state.executedCount++;
   renderAudit();
   renderSession();
+  if (isCloud()) {
+    CloudBridge.addAudit(action, detail, state.cloudSession).catch(e => {
+      toast('审计云端保存失败：' + (e.message || '未知错误'));
+    });
+  }
 }
 
 /* ============ 导航 ============ */
@@ -68,17 +78,46 @@ document.querySelectorAll('.nav-item').forEach(item => {
 });
 
 /* ============ 工作台首页 ============ */
+/* 数字滚动：解析 value 中的数字部分，保留前后缀与千分位/小数位 */
+function animateNumber(el, raw, duration = 700) {
+  const m = String(raw).match(/^(\D*)([\d,]+(?:\.\d+)?)(.*)$/);
+  if (!m) { el.textContent = raw; return; }
+  const prefix = m[1], numStr = m[2], suffix = m[3];
+  const target = parseFloat(numStr.replace(/,/g, ''));
+  if (!isFinite(target)) { el.textContent = raw; return; }
+  const decimals = (numStr.split('.')[1] || '').length;
+  const grouped = numStr.includes(',');
+  const fmt = v => {
+    let s = v.toFixed(decimals);
+    if (grouped) s = s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    return prefix + s + suffix;
+  };
+  const t0 = performance.now();
+  el.classList.add('rolling');
+  const step = t => {
+    const p = Math.min(1, (t - t0) / duration);
+    const ease = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(target * ease);
+    if (p < 1) requestAnimationFrame(step);
+    else el.classList.remove('rolling');
+  };
+  requestAnimationFrame(step);
+}
+
 function renderKPIs() {
-  $('kpiGrid').innerHTML = DATA.kpis.map(k => {
+  $('kpiGrid').innerHTML = DATA.kpis.map((k, i) => {
     const arrow = k.dir === 'up' ? '↑' : k.dir === 'down' ? '↓' : '';
     const cls = k.dir === 'up' ? 'up' : k.dir === 'down' ? 'down' : '';
-    return `<div class="card kpi">
+    return `<div class="card kpi" style="animation-delay:${i * 45}ms">
       <div class="kpi-label">${k.label}</div>
-      <div class="kpi-value">${k.value}</div>
+      <div class="kpi-value" data-raw="${esc(k.value)}">${k.value}</div>
       <div class="kpi-change ${cls}">${arrow} ${k.change}</div>
       <div class="kpi-foot">${k.foot}</div>
     </div>`;
   }).join('');
+  $('kpiGrid').querySelectorAll('.kpi-value').forEach((el, i) => {
+    setTimeout(() => animateNumber(el, DATA.kpis[i].value), 180 + i * 45);
+  });
 }
 
 function renderChart() {
@@ -95,10 +134,10 @@ function renderChart() {
     svg += `<line x1="${padL}" y1="${gy}" x2="${W-padR}" y2="${gy}" stroke="#E3E6EB" stroke-width="1"/>`;
     svg += `<text x="4" y="${gy+4}" font-size="10" fill="#98A2B3">${g}亿</text>`;
   });
-  svg += `<polyline points="${pts(rev)}" fill="none" stroke="#C0392B" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
-  svg += `<polyline points="${pts(prof)}" fill="none" stroke="#185FA5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  svg += `<polyline class="chart-line" pathLength="1" points="${pts(rev)}" fill="none" stroke="#C0392B" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  svg += `<polyline class="chart-line lag" pathLength="1" points="${pts(prof)}" fill="none" stroke="#185FA5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
   rev.forEach((v,i) => {
-    svg += `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="#fff" stroke="#C0392B" stroke-width="1.6"/>`;
+    svg += `<circle class="chart-dot" style="animation-delay:${450 + i * 55}ms" cx="${x(i)}" cy="${y(v)}" r="3" fill="#fff" stroke="#C0392B" stroke-width="1.6"/>`;
   });
   DATA.trend.months.forEach((m,i) => {
     if (i % 2 === 0) svg += `<text x="${x(i)}" y="${H-6}" font-size="10" fill="#98A2B3" text-anchor="middle">${m}</text>`;
@@ -112,8 +151,13 @@ function renderProgress() {
   $('progressBox').innerHTML = DATA.regions.map(r => `
     <div class="progress-row">
       <div class="progress-label"><span>${r.name}</span><span style="font-weight:500">${r.value}%</span></div>
-      <div class="progress-track"><div class="progress-fill" style="width:${r.value}%;background:${r.color}"></div></div>
+      <div class="progress-track"><div class="progress-fill" style="width:0%;background:${r.color}" data-w="${r.value}"></div></div>
     </div>`).join('');
+  setTimeout(() => {
+    $('progressBox').querySelectorAll('.progress-fill').forEach((el, i) => {
+      setTimeout(() => { el.style.width = el.dataset.w + '%'; }, i * 90);
+    });
+  }, 250);
 }
 
 function renderActionCards() {
@@ -130,9 +174,48 @@ function renderActionCards() {
 }
 
 /* ============ 数字分身 ============ */
-function botMessage(question) {
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* 流式打字：逐字追加，带光标，结束回调 */
+function typeText(el, text, speed, done) {
+  let i = 0;
+  el.innerHTML = '<span class="type-body"></span><span class="stream-caret"></span>';
+  const bodyEl = el.firstElementChild;
+  const timer = setInterval(() => {
+    i++;
+    bodyEl.textContent = text.slice(0, i);
+    scrollChat();
+    if (i >= text.length) {
+      clearInterval(timer);
+      el.querySelector('.stream-caret')?.remove();
+      if (done) done();
+    }
+  }, speed);
+}
+
+/* 编排可视化：步骤逐条点亮 */
+async function renderOrchestration(box, steps) {
+  box.innerHTML = `<div class="orch">
+    <div class="orch-title"><span class="live-dot"></span>分身正在处理 · 过程可见</div>
+    <div id="orchSteps">${steps.map(s => `<div class="orch-step"><span class="os-ico"></span><span>${s}</span></div>`).join('')}</div>
+  </div>`;
+  const rows = box.querySelectorAll('.orch-step');
+  for (let i = 0; i < rows.length; i++) {
+    rows[i].classList.add('running');
+    scrollChat();
+    await sleep(220);
+    rows[i].classList.remove('running');
+    rows[i].classList.add('done');
+    rows[i].querySelector('.os-ico').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>';
+    await sleep(80);
+  }
+  await sleep(160);
+}
+
+async function botMessage(question) {
   const q = question.trim();
-  if (!q) return;
+  if (!q || state.busy) return;
+  state.busy = true;
   state.chatCount++;
   const body = $('chatBody');
   body.insertAdjacentHTML('beforeend', `
@@ -143,23 +226,25 @@ function botMessage(question) {
   $('chatInput').value = '';
   scrollChat();
 
-  const typingId = 'typing-' + Date.now();
+  const resp = await getResponse(q);
+  const steps = ['理解问题意图', '检索本地知识库', '查询业务数据', resp.draft ? '生成回复草稿' : '生成回答'];
+  const botId = 'bot-' + Date.now();
   body.insertAdjacentHTML('beforeend', `
-    <div class="msg bot" id="${typingId}">
+    <div class="msg bot" id="${botId}">
       <div class="msg-av">AI</div>
-      <div class="msg-content"><div class="bubble typing"><i></i><i></i><i></i></div></div>
+      <div class="msg-content">
+        <div id="orch-${botId}"></div>
+        <div class="bubble" id="answer-${botId}" style="display:none"></div>
+        <div id="extra-${botId}"></div>
+      </div>
     </div>`);
   scrollChat();
 
-  setTimeout(() => {
-    const resp = getResponse(q);
-    const typ = $(typingId);
-    if (typ) typ.remove();
-    let html = `
-      <div class="msg bot">
-        <div class="msg-av">AI</div>
-        <div class="msg-content">
-          <div class="bubble">${resp.answer}</div>`;
+  await renderOrchestration($('orch-' + botId), steps);
+  const answerEl = $('answer-' + botId);
+  answerEl.style.display = '';
+  typeText(answerEl, resp.answer, 16, () => {
+    let html = '';
     if (resp.sources) {
       html += `<div class="source-box"><div class="source-label">检索来源 · 本地知识库 / 业务数据</div>
         ${resp.sources.map(s => `<div class="source-item"><b>·</b><span>${s}</span></div>`).join('')}</div>`;
@@ -175,21 +260,30 @@ function botMessage(question) {
         </div>
       </div>`;
     }
-    html += `<div class="msg-time">${now()}</div></div></div>`;
-    body.insertAdjacentHTML('beforeend', html);
-    scrollChat();
+    html += `<div class="msg-time">${now()}</div>`;
+    $('extra-' + botId).innerHTML = html;
     renderSession();
-  }, 650);
+    state.busy = false;
+    scrollChat();
+  });
 }
 
-function getResponse(q) {
-  // 按配置中的规则顺序匹配，命中任一关键词即触发
+async function getResponse(q) {
+  // 按配置中的规则顺序匹配，命中任一关键词即触发（保证 L2 草稿语义稳定）
   for (const rule of C.assistant.rules) {
     if ((rule.match || []).some(k => q.includes(k))) {
       const resp = { answer: rule.answer, sources: rule.sources };
       if (rule.draft) {
-        const id = 'd' + Date.now();
-        const draft = { id, ...rule.draft };
+        const draft = { id: 'd' + Date.now(), ...rule.draft };
+        if (isCloud()) {
+          try {
+            const row = await CloudBridge.addDraft(draft, state.cloudSession);
+            draft.id = row.id;            // 云端数字 id，confirm 用它定位
+            draft.cloud = true;
+          } catch (e) {
+            toast('草稿云端保存失败，已退回本地：' + (e.message || ''));
+          }
+        }
         state.drafts.push(draft);
         renderPending();
         resp.draft = draft;
@@ -197,13 +291,22 @@ function getResponse(q) {
       return resp;
     }
   }
-  // 未命中任何规则时走兜底话术
+  // 未命中规则且已登录 → 云端 LLM 真问答；否则走兜底话术
+  if (isCloud() && state.cloudModel) {
+    try {
+      const system = `你是${C.brand.company}老板的数字分身${C.assistant.botName}。用简洁、专业的中文回答，基于给定信息，不编造数据。涉及对外发消息或审批时，说明你不会直接执行，需要老板确认。`;
+      const answer = await CloudBridge.chat(state.cloudModel, system, q);
+      return { answer, sources: ['云端 LLM · 免密钥调用'] };
+    } catch (e) {
+      return { answer: '云端问答暂不可用（' + (e.message || '未知错误') + '），已切换为本地话术。', sources: [] };
+    }
+  }
   const fb = C.assistant.fallback;
   return { answer: fb.answer, sources: fb.sources };
 }
 
 function confirmDraft(id) {
-  const idx = state.drafts.findIndex(d => d.id === id);
+  const idx = state.drafts.findIndex(d => String(d.id) === String(id));
   if (idx < 0) return;
   const d = state.drafts[idx];
   const card = $('draft-' + id);
@@ -213,15 +316,26 @@ function confirmDraft(id) {
   }
   state.drafts.splice(idx, 1);
   state.msgReplies[d.streamIdx ?? 0] = d.text;
+  if (d.cloud && isCloud()) {
+    CloudBridge.updateDraftStatus(d.id, 'confirmed').catch(e => toast('草稿状态云端同步失败：' + (e.message || '')));
+  }
   addAudit('发送消息', `收件人：${d.target}`);
   renderPending();
   renderStream();
+  // 乐观更新：消息流 + 审计最新条目高亮闪烁
+  const streamReply = $('streamBody').querySelector('.stream-reply.replied:last-of-type');
+  if (streamReply) { streamReply.closest('.stream-item')?.classList.add('flash'); }
+  $('auditList').querySelector('.audit-item')?.classList.add('flash');
   toast('草稿已发送，操作已记入审计日志');
 }
 
 function rejectDraft(id) {
-  const idx = state.drafts.findIndex(d => d.id === id);
+  const idx = state.drafts.findIndex(d => String(d.id) === String(id));
   if (idx < 0) return;
+  const d = state.drafts[idx];
+  if (d.cloud && isCloud()) {
+    CloudBridge.updateDraftStatus(d.id, 'rejected').catch(e => toast('草稿状态云端同步失败：' + (e.message || '')));
+  }
   state.drafts.splice(idx, 1);
   const card = $('draft-' + id);
   if (card) {
@@ -359,6 +473,77 @@ function applyBrand() {
   $('botHeadSub').textContent = C.assistant.botHeadSub;
 }
 
+/* ============ 全局命令面板（Ctrl/⌘ + K） ============ */
+const cmdkCommands = [
+  { group: '导航', label: '总览驾驶舱', hint: '一屏看清经营', icon: '#i-grid', run: () => goView('dashboard') },
+  { group: '导航', label: '数字分身', hint: '自然语言提问', icon: '#i-bot', run: () => goView('assistant') },
+  { group: '导航', label: '本地知识库', hint: '检索文档与来源', icon: '#i-book', run: () => goView('knowledge') },
+  { group: '导航', label: '消息中心', hint: '企微 / 微信消息流', icon: '#i-msg', run: () => goView('messages') },
+  { group: '导航', label: '审计留痕', hint: '全量操作记录', icon: '#i-shield', run: () => goView('audit') },
+  ...DATA.quickQs.map(q => ({ group: '快捷提问', label: q, hint: '向分身提问', icon: '#i-bot', run: () => { goView('assistant'); botMessage(q); } })),
+  { group: '操作', label: '打开本地知识库搜索', hint: '聚焦搜索框', icon: '#i-search', run: () => { goView('knowledge'); $('kbSearch').focus(); } },
+  { group: '操作', label: '查看待确认草稿', hint: '跳转消息中心', icon: '#i-check', run: () => goView('messages') }
+];
+let cmdkIndex = 0;
+let cmdkFiltered = [];
+
+function goView(v) {
+  const item = document.querySelector(`.nav-item[data-view="${v}"]`);
+  if (item) item.click();
+}
+function openCmdk() {
+  $('cmdkOverlay').classList.add('open');
+  $('cmdkInput').value = '';
+  cmdkIndex = 0;
+  renderCmdk();
+  $('cmdkInput').focus();
+}
+function closeCmdk() { $('cmdkOverlay').classList.remove('open'); }
+function renderCmdk() {
+  const q = $('cmdkInput').value.trim().toLowerCase();
+  cmdkFiltered = cmdkCommands.filter(c => !q || (c.label + c.hint + c.group).toLowerCase().includes(q));
+  const list = $('cmdkList');
+  if (!cmdkFiltered.length) {
+    list.innerHTML = `<div class="cmdk-empty">没有匹配的命令</div>`;
+    return;
+  }
+  cmdkIndex = Math.max(0, Math.min(cmdkIndex, cmdkFiltered.length - 1));
+  let html = '', lastGroup = '';
+  cmdkFiltered.forEach((c, i) => {
+    if (c.group !== lastGroup) { html += `<div class="cmdk-group">${c.group}</div>`; lastGroup = c.group; }
+    html += `<div class="cmdk-item ${i === cmdkIndex ? 'active' : ''}" data-i="${i}">
+      <span class="ci-icon"><svg width="14" height="14"><use href="${c.icon}"/></svg></span>
+      <span>${c.label}</span><span class="ci-key">${c.hint}</span>
+    </div>`;
+  });
+  list.innerHTML = html;
+  list.querySelectorAll('.cmdk-item').forEach(el => {
+    el.addEventListener('click', () => runCmd(el.dataset.i));
+    el.addEventListener('mouseenter', () => { cmdkIndex = +el.dataset.i; renderCmdk(); });
+  });
+  list.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+}
+function runCmd(i) {
+  const c = cmdkFiltered[i];
+  if (!c) return;
+  closeCmdk();
+  setTimeout(c.run, 60);
+}
+
+/* ============ 协作者在线状态轮播 ============ */
+function initPresence() {
+  const states = [
+    `<span class="presence-live"><i></i>2 人在线</span><br><b>李伟</b> 正在查看驾驶舱`,
+    `<span class="presence-live"><i></i>2 人在线</span><br><b>王芳</b> 正在检索知识库`,
+    `<span class="presence-live"><i></i>2 人在线</span><br><b>李伟</b> 正在审批合同`
+  ];
+  let i = 0;
+  setInterval(() => {
+    i = (i + 1) % states.length;
+    $('presenceText').innerHTML = states[i];
+  }, 4000);
+}
+
 /* ============ 初始化 ============ */
 function init() {
   applyBrand();
@@ -372,10 +557,32 @@ function init() {
   renderPending();
   renderAudit();
 
-  $('quickQs').innerHTML = DATA.quickQs.map(q => `<button onclick="quickAsk('${q}')">${q}</button>`).join('');
+  $('quickQs').innerHTML = DATA.quickQs.map((q, i) => `<button onclick="quickAsk(DATA.quickQs[${i}])">${q}</button>`).join('');
   $('sendBtn').addEventListener('click', () => botMessage($('chatInput').value));
   $('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') botMessage($('chatInput').value); });
   $('kbSearch').addEventListener('input', e => { state.kbQuery = e.target.value; renderDocs(); });
+
+  // 命令面板：Ctrl/⌘ + K 或点击搜索框
+  $('cmdTrigger').addEventListener('click', openCmdk);
+  $('cmdkOverlay').addEventListener('click', e => { if (e.target === $('cmdkOverlay')) closeCmdk(); });
+  $('cmdkInput').addEventListener('input', () => { cmdkIndex = 0; renderCmdk(); });
+  $('cmdkInput').addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); cmdkIndex = Math.min(cmdkIndex + 1, cmdkFiltered.length - 1); renderCmdk(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); cmdkIndex = Math.max(cmdkIndex - 1, 0); renderCmdk(); }
+    else if (e.key === 'Enter') { e.preventDefault(); runCmd(cmdkIndex); }
+    else if (e.key === 'Escape') closeCmdk();
+  });
+  document.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdk(); }
+    else if (e.key === 'Escape' && $('cmdkOverlay').classList.contains('open')) closeCmdk();
+    // 数字键 1-9 快速触发当前视图快捷问题（仅在输入框未聚焦时）
+    if (/^[1-9]$/.test(e.key) && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+      const q = DATA.quickQs[+e.key - 1];
+      if (q) { goView('assistant'); botMessage(q); }
+    }
+  });
+  initPresence();
+  initCloud();
 
   // 初始欢迎消息（来自配置）
   $('chatBody').innerHTML = `
@@ -388,4 +595,87 @@ function init() {
     </div>`;
 }
 function quickAsk(q) { botMessage(q); }
+
+/* ============ 云服务接入 ============ */
+function setLoginHint(msg, isErr) {
+  const el = $('loginHint');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.classList.toggle('err', !!isErr);
+}
+
+async function enterCloud(session) {
+  state.cloudSession = session;
+  // 取一个可用模型作为云端问答模型
+  try {
+    const models = await CloudBridge.listModels();
+    state.cloudModel = models.length ? models[0].id : null;
+  } catch (e) {
+    state.cloudModel = null;
+  }
+  // 拉取云端草稿与审计，与本地合并展示
+  try {
+    const [drafts, audit] = await Promise.all([CloudBridge.listDrafts(), CloudBridge.listAudit()]);
+    state.drafts = drafts.map(d => ({
+      id: d.id, text: d.text, target: d.target, source: d.source,
+      streamIdx: d.message_idx ?? 0, cloud: true,
+    }));
+    state.audit = audit.map(a => ({
+      action: a.action, detail: a.detail,
+      time: new Date(a.created_at).toTimeString().slice(0, 5),
+    }));
+    state.executedCount = audit.length;
+    renderPending(); renderStream(); renderAudit(); renderSession();
+  } catch (e) {
+    toast('云端数据读取失败：' + (e.message || ''));
+  }
+  const overlay = $('loginOverlay');
+  if (overlay) overlay.classList.add('hidden');
+  const badge = $('cloudBadge');
+  if (badge) badge.style.display = '';
+  toast('已登录，云端分身与持久化已启用');
+}
+
+async function initCloud() {
+  if (!window.CloudBridge || !CloudBridge.init()) {
+    // SDK 未加载（如离线/本地演示）→ 隐藏登录入口，纯演示模式
+    const overlay = $('loginOverlay');
+    if (overlay) overlay.classList.add('hidden');
+    return;
+  }
+  // 品牌套用到登录卡
+  $('loginLogo').textContent = C.brand.logo;
+  $('loginTitle').textContent = `${C.brand.company} · ${C.brand.workbench}`;
+
+  let session = null;
+  try { session = await CloudBridge.getSession(); } catch (e) { session = null; }
+  if (session) { await enterCloud(session); return; }
+
+  // 绑定登录交互
+  $('sendCodeBtn').addEventListener('click', async () => {
+    const phone = $('loginPhone').value.trim();
+    if (!/^1\d{10}$/.test(phone)) { setLoginHint('请输入正确的 11 位手机号', true); return; }
+    try {
+      state.pendingOtp = await CloudBridge.signInWithPhone(phone);
+      $('loginStep1').style.display = 'none';
+      $('loginStep2').style.display = '';
+      setLoginHint('验证码已发送，请输入');
+    } catch (e) {
+      setLoginHint('发送失败：' + (e.message || '请稍后重试'), true);
+    }
+  });
+  $('verifyBtn').addEventListener('click', async () => {
+    const code = $('loginCode').value.trim();
+    if (!code || !state.pendingOtp) { setLoginHint('请先获取验证码', true); return; }
+    try {
+      await CloudBridge.verifyCode(state.pendingOtp, code);
+      const s = await CloudBridge.getSession();
+      await enterCloud(s);
+    } catch (e) {
+      setLoginHint('验证失败：' + (e.message || '请检查验证码'), true);
+    }
+  });
+  $('loginSkip').addEventListener('click', () => $('loginOverlay').classList.add('hidden'));
+}
+
 init();

@@ -62,8 +62,16 @@
         <span class="topbar-meta" id="pageMeta">2026年11月27日 周五 · 数据更新于 09:30</span>
       </div>
       <div class="topbar-right">
-        <div class="searchbox"><svg width="15" height="15"><use href="#i-search"/></svg>搜索指标 / 文档</div>
+        <div class="searchbox" id="cmdTrigger" title="打开命令面板 (Ctrl/⌘ + K)"><svg width="15" height="15"><use href="#i-search"/></svg>搜索指标 / 文档 <span class="cmdk-kbd">Ctrl K</span></div>
+        <div class="presence" id="presence">
+          <div class="presence-avatars">
+            <div class="pa" style="background:var(--primary-bg);color:var(--primary-strong)">李</div>
+            <div class="pa" style="background:var(--purple-bg);color:var(--purple)">王</div>
+          </div>
+          <div class="presence-text" id="presenceText"><span class="presence-live"><i></i>2 人在线</span><br><b>李伟</b> 正在查看驾驶舱</div>
+        </div>
         <div class="icon-btn"><svg width="17" height="17"><use href="#i-bell"/></svg><span class="notif-dot"></span></div>
+        <span class="cloud-badge" id="cloudBadge" style="display:none">云端已连接</span>
         <div class="avatar">总</div>
       </div>
     </header>
@@ -192,7 +200,45 @@
   </div>
 </div>
 
+<!-- 命令面板 -->
+<div class="cmdk-overlay" id="cmdkOverlay">
+  <div class="cmdk" role="dialog" aria-label="命令面板">
+    <div class="cmdk-input-row">
+      <svg width="17" height="17"><use href="#i-search"/></svg>
+      <input id="cmdkInput" type="text" placeholder="输入命令、页面或问题…" autocomplete="off">
+      <span class="cmdk-kbd">ESC</span>
+    </div>
+    <div class="cmdk-list" id="cmdkList"></div>
+    <div class="cmdk-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span><span style="margin-left:auto">数字键 1-9 快速触发</span></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
+
+<!-- 云服务：CDN SDK（单文件应用，无构建步骤）+ 初始化 -->
+<script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="cloud-config.js"></script>
+<script src="cloud.js"></script>
+
+<!-- 登录面板（未登录时显示，登录后隐藏） -->
+<div class="login-overlay" id="loginOverlay">
+  <div class="login-card">
+    <div class="login-logo" id="loginLogo">卓</div>
+    <div class="login-title" id="loginTitle">卓越公司 · 老板智能工作台</div>
+    <div class="login-desc">登录后使用云端分身问答，草稿与审计将持久保存</div>
+    <div id="loginStep1">
+      <input class="login-input" id="loginPhone" type="tel" placeholder="输入手机号">
+      <button class="btn btn-primary login-btn" id="sendCodeBtn">获取验证码</button>
+    </div>
+    <div id="loginStep2" style="display:none">
+      <input class="login-input" id="loginCode" type="text" placeholder="输入验证码">
+      <button class="btn btn-primary login-btn" id="verifyBtn">登录</button>
+    </div>
+    <div class="login-hint" id="loginHint"></div>
+    <button class="login-skip" id="loginSkip">暂不登录，先看演示</button>
+  </div>
+</div>
+
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>

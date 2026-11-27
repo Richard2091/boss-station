@@ -51,6 +51,8 @@ python -m http.server 8123
 ├── styles.css          # 样式、主题变量、响应式布局
 ├── app.js              # 交互逻辑、渲染函数、确认流程
 ├── config.js           # ★ 标品配置文件（换客户只改这里）
+├── cloud.js            # 云服务接入层（登录/草稿/审计/LLM）
+├── cloud-config.js     # ★ 云服务 publicConfig（换应用只改这里）
 ├── README.md           # 本文件
 ├── CONFIG.md           # 配置字段说明
 ├── DEPLOY.md           # 部署说明
@@ -74,7 +76,7 @@ python -m http.server 8123
 
 ## 技术栈
 
-纯前端静态单页应用：**HTML5 + CSS3 + Vanilla JavaScript (ES6+)**，图标用内联 SVG，图表手写 SVG，无框架、无构建、无后端、无数据库。详细见 `DESIGN.md`。
+纯前端静态单页应用：**HTML5 + CSS3 + Vanilla JavaScript (ES6+)**，图标内联 SVG，图表手写 SVG，无框架、无构建。后端能力由 **WorkBuddy 云服务**（CDN SDK）提供：手机号验证码登录、草稿/审计云端持久化（按用户隔离）、免密钥 LLM 分身问答。未登录时保持纯演示态（内存数据 + 规则问答），打开即用。详细见 `DESIGN.md`。
 
 ---
 
@@ -84,9 +86,25 @@ python -m http.server 8123
 
 ---
 
+## 云服务接入
+
+打开页面可直接看演示（免登录）。登录后解锁云端能力：
+
+| 能力 | 未登录（演示态） | 登录后（云能力） |
+|---|---|---|
+| 分身问答 | 关键词规则 + 兜底话术 | 未命中规则时走云端 LLM 真问答 |
+| 草稿 | 浏览器内存，刷新丢失 | 写入 `drafts` 表，确认/拒绝同步状态 |
+| 审计 | 浏览器内存 | 写入 `audit_logs` 表，刷新后恢复 |
+| 数据隔离 | — | RLS 按 `auth.uid()` 隔离，仅本人可见 |
+
+- 登录方式：手机号验证码（`sendOtp` → `verifyOtp`）
+- SDK：CDN 引入 `@tencent-ai/workbuddy-cloud-sdk@dev`，初始化一次共享 `auth/database/llm`
+- 数据表：`drafts`、`audit_logs`；已启用 RLS，仅授权 `authenticated` 角色
+- 换应用/重新激活后，把新的 `endpoint / oauthRelayBaseUrl / publishableKey` 填入 `cloud-config.js`
+
 ## 当前限制
 
-- 所有数据是模拟的，接真实系统需按 `DESIGN.md` 的演进路径加适配层
-- 分身回答是关键词匹配，不是真正的 LLM
+- 业务指标数据仍为模拟，接真实系统需按 `DESIGN.md` 的演进路径加适配层
 - 消息是静态数组，未接企微/微信 API
-- 无多租户、无账号体系
+- 登录后才有账号体系；未登录为纯演示态，数据不落库
+- LLM 模型与用量以 WorkBuddy 控制台为准（SDK 不暴露积分/配额）
