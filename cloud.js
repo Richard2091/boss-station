@@ -86,9 +86,13 @@
     return rows && rows[0];
   }
 
-  async function updateDraftStatus(id, status) {
+  async function updateDraftStatus(id, status, editedText) {
+    const payload = { status, decided_at: new Date().toISOString() };
+    if (typeof editedText === 'string' && editedText.trim()) {
+      payload.text = editedText.trim();
+    }
     const rows = unwrap(await cloud.database
-      .from('drafts').update({ status, decided_at: new Date().toISOString() })
+      .from('drafts').update(payload)
       .eq('id', id).select());
     return rows && rows[0];
   }

@@ -131,9 +131,11 @@
               </div>
             </div>
             <div class="chat-body" id="chatBody"></div>
+            <div class="chat-files-bar" id="chatFilesBar" style="display:none"></div>
             <div class="quick-q" id="quickQs"></div>
             <div class="chat-input">
-              <input id="chatInput" type="text" placeholder="向分身提问，例如：华东上季度毛利率怎么样？">
+              <button class="btn chat-upload-btn" id="chatUploadBtn" type="button" title="上传 PDF / Word / Excel / CSV / TXT 现场问答">📎 传文件</button>
+              <input id="chatInput" type="text" placeholder="向分身提问（支持自由追问，或上传报表/合同现场问答）">
               <button class="btn btn-primary" id="sendBtn">发送</button>
             </div>
           </div>
@@ -169,6 +171,16 @@
           <span>知识库仅在本机存储与检索，不上传外部服务。分身回答时会标注引用的来源文档，可追溯。</span>
         </div>
         <div class="kb-stats" id="kbStats"></div>
+        <div class="kb-upload-zone" id="kbUploadZone">
+          <div class="kb-upload-info">
+            <div class="kb-upload-title">上传真实文件现场解析问答（纯本机处理，不上传外部服务器）</div>
+            <div class="kb-upload-sub">支持 PDF、Word (.docx)、Excel (.xlsx/.xls)、CSV、TXT、Markdown · 拖拽文件到此处或点击选择</div>
+          </div>
+          <div class="kb-upload-actions">
+            <button class="btn btn-primary btn-sm" id="kbUploadBtn" type="button">选择文件</button>
+            <button class="btn btn-sm" id="kbClearUploadsBtn" type="button" style="display:none">清空已上传</button>
+          </div>
+        </div>
         <div class="kb-toolbar">
           <input class="kb-search" id="kbSearch" type="text" placeholder="搜索文档标题、内容或标签…">
           <div class="filter-tabs" id="kbTabs"></div>
@@ -260,6 +272,26 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<input type="file" id="globalFileInput" multiple accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.md,.json" style="display:none">
+
+<!-- 文档原文预览弹窗 -->
+<div class="doc-modal-overlay" id="docModalOverlay">
+  <div class="doc-modal" role="dialog" aria-label="文档预览">
+    <div class="doc-modal-head">
+      <div>
+        <div class="doc-modal-title" id="docModalTitle">文档预览</div>
+        <div class="doc-modal-meta" id="docModalMeta"></div>
+      </div>
+      <button class="btn btn-sm" id="docModalClose" type="button">关闭</button>
+    </div>
+    <div class="doc-modal-body" id="docModalBody"></div>
+  </div>
+</div>
+
+<!-- 本地文档解析库（按需 CDN 加载，离线自动降级为 CSV/TXT 解析） -->
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 
 <!-- 云服务：CDN SDK（单文件应用，无构建步骤）+ 初始化 -->
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
@@ -286,6 +318,7 @@
 </div>
 
 <script src="config.js"></script>
+<script src="knowledge-engine.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
