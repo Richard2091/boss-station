@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>老板智能工作台 · 产品宣传片</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 视觉语言取自产品自身浅色主题 tokens（styles.css :root），仅做克制扩展 */
+:root{
+  --bg:#F5F6F8; --surface:#FFFFFF; --surface-2:#F2F4F7; --border:#E3E6EB; --border-strong:#D3D8E0;
+  --text:#1F2733; --text-2:#667085; --text-3:#98A2B3;
+  --primary:#185FA5; --primary-bg:#E8F1FB; --primary-strong:#0C447C;
+  --up:#C0392B; --down:#0F6E56; --down-bg:#E1F5EE; --amber:#B25E09; --amber-bg:#FBF0E2; --purple:#534AB7; --purple-bg:#EEEDFE;
+  --cn:"Microsoft YaHei UI Light","Microsoft YaHei Light","PingFang SC","Microsoft YaHei",sans-serif;
+  --cnr:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --en:"Segoe UI","Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#111;overflow:hidden}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:var(--bg);overflow:hidden;color:var(--text);font-family:var(--cn);-webkit-font-smoothing:antialiased}
+canvas.layer{position:absolute;inset:0;width:1920px;height:1080px;pointer-events:none}
+#vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 80% 75% at 50% 48%,transparent 60%,rgba(16,24,40,.07) 100%)}
+#fade{position:absolute;inset:0;background:var(--bg);pointer-events:none;z-index:30}
+#flash{position:absolute;inset:0;background:#fff;pointer-events:none;z-index:25;opacity:0}
+.scene{position:absolute;inset:0;display:none;transform-origin:50% 50%}
+.abs{position:absolute}
+.ch{display:inline-block;white-space:pre}
+
+.label{font-family:var(--en);font-size:20px;font-weight:600;letter-spacing:.38em;color:var(--primary);white-space:nowrap}
+.label .cn{font-family:var(--cnr);font-weight:400;letter-spacing:.22em;margin-left:.5em}
+.title{font-size:76px;font-weight:300;letter-spacing:.05em;line-height:1.25;white-space:nowrap;color:var(--text)}
+.sub{font-family:var(--cnr);font-size:34px;color:var(--text-2);letter-spacing:.06em;line-height:1.7;white-space:nowrap}
+.gtext{background:linear-gradient(100deg,var(--primary) 0%,#3C6FD1 45%,var(--purple) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* 开场消息卡（浅色） */
+.mcard{position:absolute;left:0;top:0;width:340px;height:92px;margin:-46px 0 0 -170px;display:flex;align-items:center;gap:14px;padding:0 18px;border-radius:16px;background:#fff;border:1px solid var(--border);box-shadow:0 18px 40px rgba(16,24,40,.10),0 2px 6px rgba(16,24,40,.05);font-family:var(--cnr)}
+.mcard i{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-style:normal;font-size:17px;color:#fff}
+.mcard div{flex:1;min-width:0}
+.mcard b{display:block;font-weight:600;font-size:16px;color:var(--text);margin-bottom:5px}
+.mcard span{display:block;font-size:13px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcard em{position:absolute;right:14px;top:12px;font-style:normal;font-size:11px;color:var(--text-3);font-family:var(--en)}
+.mcard .badge{position:absolute;right:-8px;top:-8px;min-width:24px;height:24px;padding:0 7px;border-radius:12px;background:#E5484D;color:#fff;font-size:12px;display:grid;place-items:center;font-family:var(--en);font-weight:600}
+
+/* 字卡 */
+.bignum{font-family:var(--en);font-weight:200;font-size:300px;line-height:1;color:transparent;-webkit-text-stroke:2px rgba(24,95,165,.18);letter-spacing:-.02em}
+
+/* 演示镜 */
+.cam{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;background:#fff;box-shadow:0 60px 140px rgba(16,24,40,.18),0 12px 36px rgba(16,24,40,.08),0 0 0 1px rgba(16,24,40,.07)}
+.cam video{display:block;width:1920px;height:1080px}
+#scrim{position:absolute;left:0;right:0;bottom:0;height:330px;pointer-events:none;opacity:0;background:linear-gradient(180deg,rgba(245,246,248,0) 0%,rgba(245,246,248,.78) 48%,rgba(245,246,248,.96) 100%)}
+.sub{position:absolute;left:0;right:0;bottom:78px;text-align:center;white-space:nowrap;pointer-events:none;font-family:var(--cnr);font-size:52px;font-weight:400;letter-spacing:.06em;color:#18202B;text-shadow:0 0 18px rgba(245,246,248,.95),0 0 4px rgba(245,246,248,.9);opacity:0}
+.sub b{font-weight:700;color:var(--primary)}
+.cursor{position:absolute;left:0;top:0;width:36px;height:46px;pointer-events:none;filter:drop-shadow(0 6px 12px rgba(16,24,40,.28));transform-origin:4px 3px}
+.ripple{position:absolute;left:0;top:0;width:80px;height:80px;margin:-40px 0 0 -40px;border-radius:50%;border:3px solid var(--primary);pointer-events:none}
+.focus{position:absolute;left:0;top:0;border-radius:16px;border:3px solid var(--primary);box-shadow:0 0 0 6px rgba(24,95,165,.12),0 0 40px rgba(24,95,165,.25);pointer-events:none;transform-origin:50% 50%}
+.key{display:inline-grid;place-items:center;min-width:92px;height:92px;padding:0 26px;margin:0 8px;border-radius:20px;background:#fff;border:1px solid var(--border);border-bottom-width:5px;box-shadow:0 20px 40px rgba(16,24,40,.16);font-family:var(--en);font-weight:600;font-size:36px;color:var(--text);vertical-align:middle}
+
+/* 章节标题：移镜时大字出现，随后降级为左上角标签（title-demote-to-label） */
+.chap{position:absolute;left:0;right:0;top:64px;text-align:center;pointer-events:none}
+.chap .lab{font-family:var(--en);font-size:20px;font-weight:600;letter-spacing:.38em;color:var(--primary)}
+.chap .lab span{font-family:var(--cnr);font-weight:400;letter-spacing:.22em;margin-left:.5em}
+.chap .head{font-size:62px;font-weight:300;letter-spacing:.06em;color:var(--text);margin-top:10px;white-space:nowrap}
+.chip{position:absolute;left:44px;top:30px;padding:10px 20px 11px;border-radius:14px;background:rgba(255,255,255,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 30px rgba(16,24,40,.12),0 0 0 1px rgba(16,24,40,.06);font-family:var(--cnr);font-size:22px;color:var(--text);white-space:nowrap;pointer-events:none}
+.chip b{font-family:var(--en);color:var(--primary);margin-right:10px}
+
+/* WorkBuddy 对话面板（示意，非产品截图） */
+.mcpc{display:inline-flex;align-items:center;gap:10px;margin:0 10px;padding:14px 26px;border-radius:18px;background:#fff;border:1px solid var(--border);box-shadow:0 16px 36px rgba(16,24,40,.10);font-family:var(--en);font-weight:600;font-size:26px;color:var(--text)}
+.mcpc i{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:14px;color:#fff}
+
+/* 数据中枢 */
+.node{position:absolute;width:270px;height:74px;margin:-37px 0 0 -135px;display:flex;align-items:center;gap:14px;padding:0 18px;border-radius:18px;background:#fff;border:1px solid var(--border);box-shadow:0 18px 40px rgba(16,24,40,.08)}
+.node i{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-style:normal;font-family:var(--en);font-weight:700;font-size:13px;color:#fff;letter-spacing:-.02em}
+.node b{display:block;font-family:var(--cnr);font-weight:600;font-size:18px;color:var(--text)}
+.node span{display:block;font-family:var(--cnr);font-size:13px;color:var(--text-2);margin-top:3px}
+.node.primary{border:2px solid var(--primary);box-shadow:0 0 0 6px rgba(24,95,165,.10),0 18px 40px rgba(24,95,165,.18)}
+.node em.main{font-style:normal;font-size:12px;letter-spacing:.1em;margin-left:8px;padding:2px 8px;border-radius:6px;color:#fff;background:var(--primary);vertical-align:2px}
+.pill{display:inline-block;margin:0 9px;padding:12px 24px;border-radius:999px;border:1px solid rgba(24,95,165,.22);color:var(--primary-strong);font-family:var(--cnr);font-size:20px;letter-spacing:.1em;background:#fff;box-shadow:0 8px 20px rgba(16,24,40,.06)}
+
+/* 片尾合影 */
+.cut{position:absolute;left:0;top:0;border-radius:14px;box-shadow:0 40px 90px rgba(16,24,40,.16),0 0 0 1px rgba(16,24,40,.06);background:#fff;transform-origin:50% 50%}
+.shine{background:linear-gradient(100deg,var(--text) 0%,var(--text) 42%,var(--primary) 48%,var(--purple) 52%,var(--text) 58%,var(--text) 100%);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* 播放器 */
+#ui{position:fixed;left:0;right:0;bottom:0;padding:18px 28px 22px;display:flex;align-items:center;gap:18px;background:linear-gradient(transparent,rgba(0,0,0,.7));color:#e6e9ef;font:13px/1 "Segoe UI",sans-serif;transition:opacity .4s;z-index:50}
+#ui.hide{opacity:0}
+#ui button{all:unset;cursor:pointer;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:rgba(255,255,255,.18)}
+#bar{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.25);cursor:pointer;position:relative}
+#bar i{position:absolute;left:0;top:0;bottom:0;background:#4D8FE0;border-radius:2px}
+#big{position:fixed;inset:0;display:grid;place-items:center;z-index:60;cursor:pointer;background:rgba(10,16,28,.25)}
+#big div{width:110px;height:110px;border-radius:50%;background:rgba(255,255,255,.92);display:grid;place-items:center;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+#big span{position:absolute;margin-top:190px;color:#fff;font:14px "Microsoft YaHei UI",sans-serif;letter-spacing:.3em;text-shadow:0 2px 8px rgba(0,0,0,.4)}
+body.render #ui,body.render #big{display:none!important}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas class="layer" id="bg" width="1920" height="1080"></canvas>
+  <div id="world" class="abs" style="inset:0"></div>
+  <div id="hud" class="abs" style="inset:0;pointer-events:none"></div>
+  <div id="scrim"></div>
+  <div id="subs" class="abs" style="inset:0;pointer-events:none"></div>
+  <canvas class="layer" id="fx" width="1920" height="1080"></canvas>
+  <div id="vignette"></div>
+  <div id="flash"></div>
+  <div id="fade"></div>
+</div>
+<div id="ui" class="hide">
+  <button id="pp" title="播放/暂停 (空格)"><svg width="14" height="14" viewBox="0 0 14 14"><path id="ppi" d="M3 1.5v11l9-5.5z" fill="#fff"/></svg></button>
+  <span id="tc">00:00</span><div id="bar"><i></i></div><span style="opacity:.7">空格 播放 · ←/→ 跳转 · F 全屏</span>
+</div>
+<div id="big"><div><svg width="34" height="34" viewBox="0 0 14 14"><path d="M3.5 1.5v11l9-5.5z" fill="#185FA5"/></svg></div><span>点击播放 · 建议全屏 + 开声音</span></div>
+<audio id="snd" src="soundtrack.wav" preload="auto"></audio>
+<script src="timeline.js"></script>
+<script src="clips/marks.js"></script>
+<script src="clips/wb_edit.js"></script>
+<script>
+/* ==========================================================================
+ * 老板智能工作台 · 产品宣传片 v2（浅色）
+ * 单一时间轴 render(t) 驱动；真实产品画面来自 capture.mjs 采集的 clips/*.webm。
+ * ========================================================================== */
+const { SH, DUR, CLIP_IN, WB: WBT } = window.TIMELINE;
+const MARKS = window.MARKS || {};
+const W = 1920, H = 1080;
+const RENDER = new URLSearchParams(location.search).has('render');
+if (RENDER) document.body.classList.add('render');
+
+/* ---------- math ---------- */
+const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+const lerp = (a, b, p) => a + (b - a) * p;
+function bezier(x1, y1, x2, y2) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx, cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const X = t => ((ax * t + bx) * t + cx) * t, Y = t => ((ay * t + by) * t + cy) * t, dX = t => (3 * ax * t + 2 * bx) * t + cx;
+  return p => { if (p <= 0) return 0; if (p >= 1) return 1; let t = p; for (let i = 0; i < 8; i++) { const d = dX(t); if (Math.abs(d) < 1e-6) break; t -= (X(t) - p) / d; } return Y(clamp(t)); };
+}
+const E = {
+  lin: p => p, out3: p => 1 - Math.pow(1 - p, 3), in3: p => p * p * p,
+  io3: p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2,
+  out5: p => 1 - Math.pow(1 - p, 5), outExpo: p => p >= 1 ? 1 : 1 - Math.pow(2, -10 * p),
+  outBack: p => { const c1 = 1.4, c3 = c1 + 1; return 1 + c3 * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2); },
+  cam: bezier(.55, 0, .18, 1)            // 起步干脆、落位很软（cursor-flyover）
+};
+const P = (t, a, b, e = E.out3) => e(clamp((t - a) / (b - a)));
+const kf = (t, pts, e = E.io3) => { if (t <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) { const [a, va] = pts[i - 1], [b, vb] = pts[i]; return lerp(va, vb, e((t - a) / (b - a))); } return pts[pts.length - 1][1]; };
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+/* ---------- dom ---------- */
+const $ = s => document.querySelector(s);
+function h(tag, cls, parent, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; if (parent) parent.appendChild(e); return e; }
+function css(e, s) { e.style.cssText += ';' + s; return e; }
+const blurStr = b => b > .05 ? `blur(${b.toFixed(2)}px)` : 'none';
+function chars(parent, text, cls) { const line = h('div', 'abs ' + (cls || ''), parent); line._c = [...text].map(c => { const s = h('span', 'ch', line); s.textContent = c; return s; }); return line; }
+function revealChars(line, t, start, { stagger = .05, dur = 1.0, blur = 14, dy = 24, out = 1e9, outDur = .7 } = {}) {
+  const o = 1 - P(t, out, out + outDur, E.io3);
+  line._c.forEach((c, i) => {
+    const p = P(t, start + i * stagger, start + i * stagger + dur, E.out3);
+    c.style.opacity = (p * o).toFixed(3);
+    c.style.filter = blurStr((1 - p) * blur + (1 - o) * 8);
+    c.style.transform = `translate3d(0,${((1 - p) * dy - (1 - o) * 8).toFixed(2)}px,0)`;
+  });
+}
+function fadeEl(e, t, a, b, { dur = .9, dy = 16, blur = 8, outDur = .6, extra = '' } = {}) {
+  const p = P(t, a, a + dur, E.out3), o = 1 - P(t, b - outDur, b, E.io3);
+  e.style.opacity = Math.min(p, o).toFixed(3);
+  e.style.filter = blurStr((1 - p) * blur + (1 - o) * blur);
+  e.style.transform = `translate3d(0,${((1 - p) * dy).toFixed(2)}px,0) ${extra}`;
+}
+
+/* ---------- 场景系统 ---------- */
+const world = $('#world'), HUD = $('#hud');
+const scenes = [];
+function scene(name, build, render, opt = {}) {
+  const { a, b } = SH[name];
+  const el = h('div', 'scene', world); const s = { name, a, b, el, render, opt, pre: opt.pre ?? .5, post: opt.post ?? .5 };
+  build(el, s); scenes.push(s); return s;
+}
+// 转场：每种转场 = 入场/出场两半，q 为缓动后的进度（相邻两镜重叠 OV 秒，用同一条曲线，像同一台相机在动）
+const EZ = bezier(.65, 0, .35, 1);
+const TRX = {
+  slideL: { i: q => ({ tx: (1 - q) * 1400, sc: 1 - .4 * Math.sin(Math.PI * q), ry: (1 - q) * -8 }), o: q => ({ tx: -q * 1400, sc: 1 - .4 * Math.sin(Math.PI * q), ry: q * 8 }) },
+  slideR: { i: q => ({ tx: -(1 - q) * 1400, sc: 1 - .4 * Math.sin(Math.PI * q), ry: (1 - q) * 8 }), o: q => ({ tx: q * 1400, sc: 1 - .4 * Math.sin(Math.PI * q), ry: -q * 8 }) },
+  slideUp: { i: q => ({ ty: (1 - q) * 1000, sc: 1 - .38 * Math.sin(Math.PI * q), rx: (1 - q) * 8 }), o: q => ({ ty: -q * 1000, sc: 1 - .38 * Math.sin(Math.PI * q), rx: -q * 8 }) },
+  depth: { i: q => ({ sc: 1.22 - .22 * q, op: Math.min(1, q * 1.6), blur: (1 - q) * 5 }), o: q => ({ sc: 1 - .4 * q, ty: -40 * q, op: 1 - Math.pow(q, 1.4), blur: q * 3 }) },
+  dissolve: { i: q => ({ op: q, sc: 1.012 - .012 * q }), o: q => ({ op: 1 - q }) },
+  swing: { i: q => ({ ry: (1 - q) * 48, tx: (1 - q) * 260, op: Math.min(1, q * 1.8), origin: '100% 50%' }), o: q => ({ ry: -q * 48, tx: -q * 260, op: 1 - Math.max(0, q * 1.6 - .6), origin: '0% 50%' }) },
+  emerge: { i: q => ({ sc: .52 + .48 * q, op: Math.min(1, q * 2) }), o: q => ({}) },
+  pushThrough: { i: q => ({}), o: q => ({ sc: 1 + .7 * q, op: 1 - q, blur: q * 6 }) },
+  recede: { i: q => ({}), o: q => ({ sc: 1 - .45 * q, op: 1 - q, blur: q * 4 }) }
+};
+function sceneEnv(s, t) {
+  const { a, b, opt } = s, pre = s.pre, post = s.post, OV = window.TIMELINE.OV;
+  let op = 1, sc = 1, blur = 0, tx = 0, ty = 0, ry = 0, rx = 0, origin = '50% 50%';
+  const inT = opt.in || 'fade', outT = opt.out || 'fade';
+  const apply = r => { if (r.tx) tx += r.tx; if (r.ty) ty += r.ty; if (r.sc != null) sc *= r.sc; if (r.ry) ry += r.ry; if (r.rx) rx += r.rx; if (r.op != null) op = Math.min(op, r.op); if (r.blur) blur += r.blur; if (r.origin) origin = r.origin; };
+  if (TRX[inT] && t < a + OV) apply(TRX[inT].i(EZ(clamp((t - a) / OV))));
+  if (TRX[outT] && t > b - OV) apply(TRX[outT].o(EZ(clamp((t - (b - OV)) / OV))));
+  if (inT === 'fade') { const p = P(t, a - pre, a + pre * 1.2, E.out3); op = Math.min(op, p); sc *= lerp(1.035, 1, p); blur += (1 - p) * 12; }
+  if (outT === 'fade') { const p = P(t, b - post, b + post, E.in3); op = Math.min(op, 1 - p); sc *= lerp(1, .97, p); blur += p * 12; }
+  sc *= 1 + (opt.drift ?? .012) * clamp((t - a) / (b - a));
+  s.el.style.opacity = op.toFixed(3);
+  s.el.style.filter = blurStr(blur);
+  s.el.style.transformOrigin = origin;
+  s.el.style.transform = `perspective(2400px) translate(${tx.toFixed(1)}px,${ty.toFixed(1)}px) rotateY(${ry.toFixed(3)}deg) rotateX(${rx.toFixed(3)}deg) scale(${sc.toFixed(5)})`;
+}
+const inScene = (s, t) => t >= s.a - s.pre && t <= s.b + s.post;
+
+/* ======================================================================
+ * 开场 · 冷开：一条线、一句话
+ * ==================================================================== */
+scene('open', (el, s) => {
+  s.l1 = chars(el, '信息，从未如此之多。', 'title');
+  css(s.l1, 'left:0;right:0;top:420px;text-align:center;font-size:64px;letter-spacing:.22em;text-indent:.22em');
+  s.l2 = h('div', 'abs label', el, 'IN AN AGE OF ENDLESS INFORMATION');
+  css(s.l2, 'left:0;right:0;top:600px;text-align:center;color:var(--text-3);font-weight:400;letter-spacing:.6em;text-indent:.6em');
+}, (s, t) => {
+  revealChars(s.l1, t, 1.8, { stagger: .07, dur: 1.3, out: 5.4 });
+  fadeEl(s.l2, t, 3.0, 6.2, { dur: 1.4 });
+}, { in: 'none', pre: 0, out: 'fade', post: .4, drift: .03 });
+
+/* ======================================================================
+ * 信息洪流 → 坍缩
+ * ==================================================================== */
+const MSGS = [
+  ['微', '#2BAE66', '微信 · 陈强', '张总，交期问题什么时候能给答复？', '10:03', 3], ['企', '#3D7BF7', '企微 · 李伟', '华信集团续约合同已拟好，金额 280 万', '09:12', 1],
+  ['财', '#5B6CF0', '财务系统', '10 月经营现金流月报已生成', '09:30'], ['审', '#E59B2B', '审批 · 采购合同', '82 万 · 等待您审批', '09:41', 5],
+  ['E', '#8257E5', 'ERP · 库存预警', '华北库存低于安全线', '09:50'], ['C', '#1FA884', 'CRM · 商机', 'OP-2026-0188 续约 30 天未敲定', '08:58'],
+  ['会', '#4C8DF6', '日程 · 09:30', '经营例会 · 6 人参会', '08:30'], ['企', '#3D7BF7', '企微 · 王芳', '现金流环比下降 3.4%，详见附件', '09:26', 2],
+  ['邮', '#6B7A99', '邮件 · 董事会办公室', '年度预算材料评审', '07:55', 12], ['印', '#D9534F', '用印申请', '2 件待处理', '10:20'],
+  ['微', '#2BAE66', '微信 · 孙磊', '原材料涨价，希望重新商议供货价', '11:15', 1], ['风', '#E5484D', '风险预警', '应收逾期 3 笔 · 合计 460 万', '10:05'],
+  ['企', '#3D7BF7', '企微 · 赵敏', '核心岗位薪资方案待您确认', '10:41', 1], ['报', '#5B6CF0', '经营日报', '新增订单 214 · 回款率 86%', '08:00'],
+  ['审', '#E59B2B', '审批 · 差旅报销', '6 笔 · 合计 3.2 万', '09:15', 6], ['纪', '#8257E5', 'Q3 经营分析会纪要', '各区目标差距与四季度举措', '昨天'],
+  ['群', '#2BAE66', '微信群 · 华东销售', '[47 条新消息]', '10:12', 47], ['H', '#1FA884', '人力系统', '本周入职 3 人 · 离职 1 人', '09:00'],
+  ['项', '#E59B2B', '项目管理', '新工厂投产 · 里程碑 12/15', '08:40'], ['企', '#3D7BF7', '企微 · 周涛', '展会预算申请 · 45 万', '10:33', 1],
+  ['合', '#6B7A99', '合同管理', '3 份合同即将到期', '昨天'], ['微', '#2BAE66', '微信 · 刘总', '下周找个时间聊聊合作？', '11:02', 2],
+  ['财', '#5B6CF0', '财务 · 应收', '华南大区回款延后 2 笔', '10:50'], ['会', '#4C8DF6', '日程 · 15:00', '董事会材料评审', '08:30'],
+  ['审', '#E59B2B', '审批 · 用印', '华信集团续约 · 待用印', '10:44', 1], ['E', '#8257E5', 'ERP · 订单', '大客户订单变更 2 笔', '10:58'],
+  ['C', '#1FA884', 'CRM · 客户投诉', '交期延误 · 优先级 高', '11:20', 1], ['邮', '#6B7A99', '邮件 · 审计所', '年度审计进场通知 12/01', '昨天', 3]
+];
+scene('flood', (el, s) => {
+  const r = rng(7);
+  s.cards = MSGS.map(m => {
+    const c = h('div', 'mcard', el, `<i style="background:${m[1]}">${m[0]}</i><div><b>${m[2]}</b><span>${m[3]}</span></div><em>${m[4]}</em>` + (m[5] ? `<span class="badge">${m[5] > 99 ? '99+' : m[5]}</span>` : ''));
+    const ang = r() * Math.PI * 2, rad = 260 + r() * 820;
+    return { c, x: Math.cos(ang) * rad * 1.25, y: Math.sin(ang) * rad * .62, z0: -3400 + r() * 2600, v: 150 + r() * 120, d: r() * 1.6, rot: (r() - .5) * 14, spin: (r() - .5) };
+  });
+  const sh = 'text-shadow:0 0 24px #F5F6F8,0 0 48px #F5F6F8,0 0 80px #F5F6F8';
+  s.t1 = chars(el, '每天，上百条消息、报表与审批向您涌来', 'title'); css(s.t1, `left:0;right:0;top:470px;text-align:center;font-size:54px;letter-spacing:.14em;${sh}`);
+  s.t2 = chars(el, '而注意力，从未如此稀缺。', 'title'); css(s.t2, `left:0;right:0;top:470px;text-align:center;font-size:64px;letter-spacing:.2em;${sh}`);
+}, (s, t) => {
+  const f = 1100, k = P(t, 12.5, 14.45, p => p * p);
+  for (const o of s.cards) {
+    const lt = Math.max(0, t - 5.8);
+    let z = o.z0 + o.v * lt + k * 900;
+    const ang = k * k * (1.6 + o.spin), ca = Math.cos(ang), sa = Math.sin(ang), pull = 1 - k;
+    const x = (o.x * ca - o.y * sa) * pull, y = (o.x * sa + o.y * ca) * pull;
+    if (z > f * .7) z = f * .7;
+    const sc = f / (f - z) * (1 - k * .85);
+    const fog = clamp((z + 3600) / 1400) * (1 - clamp((z - 300) / 400));
+    const op = fog * P(t, 5.8 + o.d, 7.4 + o.d) * (1 - P(t, 14.1, 14.45, E.lin));
+    o.c.style.opacity = op.toFixed(3);
+    o.c.style.filter = blurStr(Math.min(12, Math.abs(z + 900) / 160) + k * 6);
+    o.c.style.transform = `translate3d(${(960 + x * sc).toFixed(1)}px,${(540 + y * sc).toFixed(1)}px,0) scale(${sc.toFixed(4)}) rotate(${(o.rot * (1 - k) + k * 40 * o.spin).toFixed(2)}deg)`;
+    o.c.style.zIndex = Math.round(z + 4000);
+  }
+  s.t1.style.zIndex = s.t2.style.zIndex = 9000;
+  revealChars(s.t1, t, 6.8, { stagger: .04, dur: 1.0, out: 9.2, outDur: .7 });
+  revealChars(s.t2, t, 9.9, { stagger: .07, dur: 1.2, out: 12.5, outDur: .6 });
+}, { in: 'fade', pre: .6, out: 'none', post: .01, drift: .05 });
+
+/* ======================================================================
+ * 品牌标志（揭幕与片尾复用）
+ * ==================================================================== */
+function markSVG(id) {
+  return `<svg width="240" height="240" viewBox="-120 -120 240 240" style="overflow:visible"><defs>
+    <linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#185FA5"/><stop offset=".6" stop-color="#534AB7"/><stop offset="1" stop-color="#2E8FB8"/></linearGradient>
+    <radialGradient id="${id}c"><stop offset="0" stop-color="#fff"/><stop offset=".3" stop-color="#8FB6EA"/><stop offset=".7" stop-color="#185FA5" stop-opacity=".35"/><stop offset="1" stop-color="#185FA5" stop-opacity="0"/></radialGradient></defs>
+    <circle class="mo" r="104" fill="none" stroke="url(#${id}g)" stroke-width="2.6" pathLength="1" stroke-dasharray="1 1" transform="rotate(-90)"/>
+    <g class="mi"><path d="M 0 -70 A 70 70 0 1 1 -66.6 -21.6" fill="none" stroke="url(#${id}g)" stroke-width="6" stroke-linecap="round" pathLength="1" stroke-dasharray="1 1"/></g>
+    <g class="mt">${[0, 90, 180, 270].map(a => `<line x1="0" y1="-118" x2="0" y2="-111" stroke="#185FA5" stroke-opacity=".5" stroke-width="2" transform="rotate(${a})"/>`).join('')}</g>
+    <circle class="mdot" r="5" fill="#185FA5"/>
+    <circle class="mc" r="34" fill="url(#${id}c)"/><circle class="mc2" r="10" fill="#185FA5"/></svg>`;
+}
+function renderMark(m, t, t0) {
+  const q = s => m.querySelector(s);
+  const pO = P(t, t0, t0 + 1.8, E.outExpo), pI = P(t, t0 + .4, t0 + 2.0, E.outExpo), pC = P(t, t0, t0 + .9, E.outBack);
+  q('.mo').setAttribute('stroke-dashoffset', (1 - pO).toFixed(4));
+  q('.mi path').setAttribute('stroke-dashoffset', (1 - pI).toFixed(4));
+  q('.mi').setAttribute('transform', `rotate(${(t * 22 + pI * 120).toFixed(2)})`);
+  q('.mt').style.opacity = P(t, t0 + 1, t0 + 2).toFixed(3);
+  const a = (t * .9 + 1.2) % (Math.PI * 2), d = q('.mdot');
+  d.setAttribute('cx', (Math.cos(a) * 104).toFixed(2)); d.setAttribute('cy', (Math.sin(a) * 104).toFixed(2)); d.style.opacity = pO.toFixed(3);
+  q('.mc').setAttribute('r', (34 * pC * (1 + .06 * Math.sin(t * 2.2))).toFixed(2));
+  q('.mc2').setAttribute('r', (10 * pC).toFixed(2));
+}
+
+/* 品牌揭幕：奇点 → 冲击波 → 标志描线 → 名称逐字显影，落定 hold ≥1s（R1） */
+scene('brand', (el, s) => {
+  s.mark = h('div', 'abs', el, markSVG('m1')); css(s.mark, 'left:840px;top:236px');
+  s.name = chars(el, '老板智能工作台', 'title'); css(s.name, 'left:0;right:0;top:546px;text-align:center;font-size:84px;letter-spacing:.3em;text-indent:.3em');
+  s.en = h('div', 'abs label', el, 'BOSS &nbsp;INTELLIGENCE &nbsp;STATION'); css(s.en, 'left:0;right:0;top:680px;text-align:center;letter-spacing:.7em;text-indent:.7em;font-weight:400');
+  s.tag = chars(el, '一个入口，掌控全局', 'sub'); css(s.tag, 'left:0;right:0;top:752px;text-align:center;letter-spacing:.42em;text-indent:.42em');
+}, (s, t) => {
+  const a = SH.brand.a;
+  renderMark(s.mark, t, a + .05);
+  revealChars(s.name, t, a + 1.0, { stagger: .09, dur: 1.3, blur: 18, dy: 16 });
+  fadeEl(s.en, t, a + 2.2, 1e9, { dur: 1.5, blur: 6 });
+  s.en.style.letterSpacing = lerp(1.05, .7, P(t, a + 2.2, a + 4.2)).toFixed(3) + 'em';
+  revealChars(s.tag, t, a + 3.1, { stagger: .08, dur: 1.1, blur: 8, dy: 10 });
+}, { in: 'none', pre: 0, out: 'pushThrough', post: 0, drift: .03 });
+
+/* ======================================================================
+ * 真实产品演示镜：视频片段 + 2.5D 相机 + 光标 + 高亮 + 字幕
+ * cam: [片段时间, 对准点x, 对准点y, 倍率]（布局坐标 1920×1080，对准点落在画面 (960,520)）
+ * ==================================================================== */
+const FULL = [960, 540, .80];
+// caps: [入, 出, 字幕（**关键词**高亮）]；focus: [入, 出, x, y, w, h]；keys: [入, 出, [键...]]（均为片段内时间）
+const DEMOS = window.DEMOS = {
+  dash: {
+    cam: [[0, ...FULL], [1.8, ...FULL], [3.3, 1500, 245, 1.38], [5.8, 1500, 250, 1.38], [7.0, 1110, 710, 1.06], [9.2, 1110, 710, 1.06], [10.3, 1110, 500, 1.15], [12, 1110, 500, 1.15]],
+    caps: [[.6, 3.0, '所有经营数据，**一屏**看全'], [3.4, 6.5, '财务、ERP、CRM，实时汇进 **AI 中枢**'], [7.0, 9.7, '关键指标**自己会动**，涨跌一眼可见'], [10.1, 12.3, '每天早上，AI 先替您**划好重点**']],
+    clicks: []
+  },
+  ask: {
+    cam: [[0, ...FULL], [.5, 1000, 990, 1.42], [2.9, 1000, 990, 1.42], [3.7, 880, 650, 1.3], [10.6, 880, 720, 1.3], [14, 880, 720, 1.3]],
+    caps: [[.5, 2.9, '有问题，**直接问**就行'], [3.4, 7.8, '它怎么想的，**每一步都看得见**'], [8.2, 13.8, '每个答案，都**标明出处**']],
+    focusMark: ['sources', 11.6, 13.8],
+    clicks: ['input', 'send']
+  },
+  draft: {
+    cam: [[0, ...FULL], [.5, 'quick', 1.35], [1.4, 'quick', 1.35], [3.0, 880, 600, 1.25], [7.0, 'draftCard', 1.45], [9.7, 'draftCard', 1.45], [10.5, ...FULL], [11.2, ...FULL], [11.9, 800, 480, 1.3], [13.4, 800, 480, 1.3], [14.1, ...FULL], [14.8, 800, 290, 1.35], [17, 800, 290, 1.35]],
+    caps: [[.5, 7.0, '要回复客户？它按**您的口吻**先拟好'], [7.3, 10.4, '但发不发，**永远由您决定**'], [11.0, 16.8, '发出去的每一步，**都有留痕**']],
+    clicks: ['quick', 'confirm', 'navMessages', 'navAudit']
+  },
+  cole: {
+    cam: [[0, ...FULL], [.5, 1450, 330, 1.3], [1.5, 1450, 330, 1.3], [2.7, 1575, 560, 1.22], [5.6, 1575, 560, 1.22], [6.8, 1575, 780, 1.22], [9.3, 1575, 790, 1.22]],
+    caps: [[.5, 2.5, '微信消息，一刻不停地涌进来'], [2.9, 6.1, '闲聊替您挡掉，**只留真正要紧的**'], [6.4, 9.1, '连**怎么回**，都替您想好了']],
+    focusMark: ['pcard', 3.1, 5.9],
+    clicks: ['simulate']
+  },
+  cmdk: {
+    cam: [[0, ...FULL], [1.0, 'palette', 1.22], [2.9, 'palette', 1.22], [3.6, ...FULL], [4.2, 900, 640, 1.18], [7.43, 900, 640, 1.18]],
+    caps: [[.4, 3.4, '按下 **Ctrl K**，想去哪就去哪'], [4.0, 7.3, '翻遍整个知识库，**一秒**找到']],
+    keys: [[.7, 1.7, ['Ctrl', 'K']], [2.8, 3.6, ['Enter']]],
+    clicks: []
+  },
+  industry: {
+    cam: [[0, ...FULL], [.6, 1420, 240, 1.22], [1.8, 1420, 240, 1.22], [3.0, ...FULL], [7.2, ...FULL]],
+    caps: [[.5, 3.0, '换一家客户？'], [3.3, 7.0, '**改一份配置**，整套系统就换了身份']],
+    clicks: ['retail']
+  }
+};
+/* 每个接缝选一种转场（shot-transitions：按前后镜头关系选型，不全片一式到底） */
+const SEAMS = { dash: ['emerge', 'slideL'], ask: ['slideL', 'dissolve'], draft: ['dissolve', 'slideUp'], cole: ['slideUp', 'depth'], wb: ['depth', 'slideR'], cmdk: ['slideR', 'swing'], industry: ['swing', 'recede'] };
+const CHAP = {
+  dash: ['01', 'COCKPIT', '经营驾驶舱', '一屏，看清经营全貌'], ask: ['02', 'DIGITAL TWIN', '数字分身', '一句话，答案有据可依'],
+  draft: ['03', 'HUMAN IN THE LOOP', 'L2 确认闭环', '能力全开，动作可控'], cole: ['04', 'PROACTIVE TRIAGE', 'Cole 主动过滤', '只把重要的消息递到您面前'],
+  wb: ['05', 'WORKBUDDY', 'WorkBuddy 主入口', '在 WorkBuddy 里，一句话办完'], cmdk: ['06', 'SPEED', '命令面板', '一键直达任何功能'],
+  industry: ['07', 'ONE CONFIG', '行业秒切', '零代码，换一个客户']
+};
+function buildChap(s) {
+  const c = CHAP[s.name]; if (!c) return;
+  s.chapBig = h('div', 'chap', HUD, `<div class="lab">${c[1]}<span>${c[2]}</span></div><div class="head">${c[3]}</div>`);
+  s.chapChip = h('div', 'chip', HUD, `<b>${c[0]}</b>${c[2]}`);
+}
+function renderChap(s, t) {
+  if (!s.chapBig) return;
+  const on = inScene(s, t); s.chapBig.style.display = s.chapChip.style.display = on ? 'block' : 'none'; if (!on) return;
+  const u = t - s.a, OV = window.TIMELINE.OV;
+  const pi = P(u, .05, .55, E.out3), po = P(u, .62, .95, E.io3);
+  const noBig = ['dissolve', 'depth', 'swing'].includes((SEAMS[s.name] || [])[0]);   // 这几种转场窗口不缩小，大标题会压住内容，只留角标
+  s.chapBig.style.opacity = noBig ? 0 : Math.min(pi, 1 - po).toFixed(3);
+  s.chapBig.style.filter = blurStr((1 - pi) * 10 + po * 8);
+  s.chapBig.style.transform = `translateY(${((1 - pi) * 18 - po * 30).toFixed(1)}px) scale(${lerp(1, .82, po).toFixed(4)})`;
+  const ci = noBig ? P(u, .3, .8, E.out3) : P(u, 1.05, 1.55, E.out3), co = P(t, s.b - OV - .2, s.b - OV + .3, E.io3);
+  s.chapChip.style.opacity = Math.min(ci, 1 - co).toFixed(3);
+  s.chapChip.style.transform = `translateX(${((1 - ci) * -20).toFixed(1)}px)`;
+}
+const CURSOR_SVG = `<svg width="36" height="46" viewBox="0 0 30 38"><path d="M3 2 L3 30 L10 23 L15 35 L20 33 L15 21 L25 21 Z" fill="#1F2733" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
+const SEEKS = [];
+const LIVE = { playing: false };
+function camAt(cam, ct) {
+  if (ct <= cam[0][0]) return cam[0].slice(1);
+  for (let i = 1; i < cam.length; i++) if (ct <= cam[i][0]) { const p = E.cam((ct - cam[i - 1][0]) / (cam[i][0] - cam[i - 1][0])); return [1, 2, 3].map(k => lerp(cam[i - 1][k], cam[i][k], p)); }
+  return cam[cam.length - 1].slice(1);
+}
+function buildDemos() {
+  for (const name of Object.keys(DEMOS)) {
+    const D = DEMOS[name];
+    scene(name, (el, s) => {
+      s.cam = h('div', 'cam', el);
+      s.video = h('video', '', s.cam); s.video.muted = true; s.video.playsInline = true; s.video.preload = 'auto'; s.video.src = `clips/${name}.webm`;
+      s.overlay = h('div', 'abs', el); css(s.overlay, 'inset:0');
+      s.focus = h('div', 'focus', s.overlay);
+      s.ripple = h('div', 'ripple', s.overlay);
+      s.cursor = h('div', 'cursor', s.overlay, CURSOR_SVG);
+      s.keys = h('div', 'abs', s.overlay); css(s.keys, 'left:0;right:0;top:820px;text-align:center;opacity:0');
+      const mk = (MARKS[name] && MARKS[name].marks) || [];
+      s.mk = Object.fromEntries(mk.map(m => [m.name, m]));
+      s.clicks = mk.filter(m => (D.clicks || []).includes(m.name) && m.box).map(m => ({ t: m.t, x: m.box.x + m.box.w / 2, y: m.box.y + m.box.h / 2 }));
+      s.dur = (MARKS[name] && MARKS[name].duration) || window.TIMELINE.CLIP[name];
+      s.camTab = D.cam.map(e => typeof e[1] === 'string' ? (b => [e[0], b.x + b.w / 2, b.y + b.h / 2, e[2]])(s.mk[e[1]].box) : e);
+      if (D.focusMark && s.mk[D.focusMark[0]]) { const b = s.mk[D.focusMark[0]].box; D.focus = [D.focusMark[1], D.focusMark[2], b.x, b.y, b.w, b.h]; }
+      buildChap(s);
+    }, (s, t) => renderDemo(s, D, t), { in: SEAMS[name][0], pre: 0, out: SEAMS[name][1], post: 0, drift: 0 });
+  }
+}
+function renderDemo(s, D, t) {
+  const ct = t - s.a - CLIP_IN;                 // 片段内时间
+  const vt = clamp(ct, 0, s.dur - .04);
+  if (RENDER) SEEKS.push(seekVideo(s.video, vt)); else livePlay(s.video, vt, ct >= 0 && ct < s.dur - .05);
+  // 相机（入场：从下方带一点仰角浮起）
+  const [cx, cy, sc] = camAt(s.camTab, ct);
+  const rx = 0, ty = 0;
+  const X = 960 - cx * sc, Y = 520 - cy * sc;
+  s.cam.style.transform = `perspective(2600px) translate(${X.toFixed(2)}px,${(Y + ty).toFixed(2)}px) rotateX(${rx.toFixed(3)}deg) scale(${sc.toFixed(5)})`;
+  s.cam.style.borderRadius = (18 / sc).toFixed(2) + 'px';
+  const toScr = (x, y) => [X + x * sc, Y + ty + y * sc];
+  // 光标：先于相机到位，点击按下回弹 + 涟漪（cursor-flyover）
+  const cl = s.clicks;
+  if (cl.length) {
+    let px = cl[0].x + 300, py = cl[0].y + 220, cxL = px, cyL = py;
+    for (let i = 0; i < cl.length; i++) {
+      const c = cl[i], st = Math.max(i ? cl[i - 1].t + .25 : -1, c.t - .9), en = c.t - .12;
+      if (ct >= st) { const p = E.cam(clamp((ct - st) / (en - st))); const arc = Math.sin(p * Math.PI) * 50; cxL = lerp(px, c.x, p) + arc * .4; cyL = lerp(py, c.y, p) - arc; }
+      px = c.x; py = c.y;
+      if (ct < c.t) break;
+    }
+    const [sx, sy] = toScr(cxL, cyL), last = cl[cl.length - 1];
+    const vis = P(ct, cl[0].t - 1.4, cl[0].t - 1.0) * (1 - P(ct, last.t + 1.0, last.t + 1.5));
+    const press = cl.some(c => ct > c.t - .06 && ct < c.t + .1) ? .84 : 1;
+    s.cursor.style.opacity = vis.toFixed(3);
+    s.cursor.style.transform = `translate(${(sx - 4).toFixed(1)}px,${(sy - 3).toFixed(1)}px) scale(${press})`;
+    const rc = cl.find(c => ct >= c.t && ct < c.t + .6);
+    if (rc) { const p = P(ct, rc.t, rc.t + .6, E.out3); const [rx2, ry2] = toScr(rc.x, rc.y); s.ripple.style.opacity = (1 - p).toFixed(3); s.ripple.style.transform = `translate(${rx2.toFixed(1)}px,${ry2.toFixed(1)}px) scale(${lerp(.3, 1.5, p).toFixed(3)})`; }
+    else s.ripple.style.opacity = 0;
+  } else { s.cursor.style.opacity = 0; s.ripple.style.opacity = 0; }
+  // 单次高亮框（Q4：每镜最多一次），[开始, 结束, x, y, w, h] 布局坐标
+  if (D.focus) {
+    const [f0, f1, fx, fy, fw, fh] = D.focus, p = P(ct, f0, f0 + .5, E.out3) * (1 - P(ct, f1 - .4, f1));
+    const [sx, sy] = toScr(fx - 8, fy - 8);
+    s.focus.style.opacity = p.toFixed(3);
+    s.focus.style.width = ((fw + 16) * sc).toFixed(1) + 'px'; s.focus.style.height = ((fh + 16) * sc).toFixed(1) + 'px';
+    s.focus.style.borderRadius = (14 * sc).toFixed(1) + 'px';
+    s.focus.style.transform = `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${lerp(1.04, 1, p).toFixed(4)})`;
+  } else s.focus.style.opacity = 0;
+  // 键帽（键盘操作可视化）
+  if (D.keys && D.keys.length) {
+    const k = D.keys.find(k => ct >= k[0] && ct < k[1]);
+    if (k) {
+      if (s.keys._k !== k) { s.keys.innerHTML = k[2].map(x => `<span class="key">${x}</span>`).join('<span style="font:300 44px var(--en);color:var(--text-3);vertical-align:middle">+</span>'); s.keys._k = k; }
+      const p = P(ct, k[0], k[0] + .35, E.outBack), o = 1 - P(ct, k[1] - .3, k[1]);
+      s.keys.style.opacity = Math.min(clamp(p), o).toFixed(3); s.keys.style.transform = `scale(${lerp(.7, 1, clamp(p)).toFixed(3)})`;
+    } else s.keys.style.opacity = 0;
+  }
+}
+function seekVideo(v, time) {
+  return new Promise(res => {
+    const shown = () => { if (v.requestVideoFrameCallback) { let ok = false; v.requestVideoFrameCallback(() => { ok = true; res(); }); setTimeout(() => ok || res(), 300); } else res(); };
+    const go = () => { if (Math.abs(v.currentTime - time) < 1e-3 && v.readyState >= 2) return res(); v.addEventListener('seeked', shown, { once: true }); v.currentTime = time; };
+    if (v.readyState >= 1) go(); else v.addEventListener('loadedmetadata', go, { once: true });
+  });
+}
+function livePlay(v, time, should) {
+  if (!LIVE.playing || !should) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - time) > .05) v.currentTime = time; return; }
+  if (v.paused) { v.currentTime = time; v.play().catch(() => { }); }
+  else if (Math.abs(v.currentTime - time) > .25) v.currentTime = time;
+}
+
+/* ======================================================================
+ * WorkBuddy 主入口（真实录屏）：本机 WorkBuddy 真实调用 boss-workbench MCP → 确认发送 → 网页工作台同步
+ * 左：clips/wb_edit.webm（wb-record.mjs 后台录制、wb-edit.mjs 剪辑，等待段加速并标注）；右：真实工作台（clips/wbsync.webm）
+ * world 坐标：WorkBuddy 窗口 (0,0)-(1708,960)，工作台窗口 (1960,40) 缩放 .88
+ * ==================================================================== */
+const WBE = window.WB_EDIT || { duration: 32.16, segs: [] };
+const WB_IN = WBT.clipIn;            // 片段在镜内的起点
+const WB_CAM = [  // [镜内时间, x, y, 倍率]
+  [0, 854, 480, .9], [WB_IN, 990, 430, 1.48], [WB_IN + 6.4, 990, 430, 1.48], [WB_IN + 7.2, 990, 300, 1.42], [WB_IN + 10.0, 990, 300, 1.42],
+  [WB_IN + 11.0, 990, 360, 1.36], [WB_IN + 18.2, 990, 600, 1.36], [WB_IN + 19.0, 995, 790, 1.42], [WB_IN + 22.3, 995, 790, 1.42],
+  [WB_IN + 23.0, 990, 260, 1.5], [WB_IN + 32.2, 990, 260, 1.5],
+  [WBT.syncStart, 990, 260, 1.5], [WBT.syncStart + 1.3, 2805, 515, .97], [WBT.pull[0], 2805, 515, .97], [WBT.pull[1], 1830, 560, .5], [99, 1830, 560, .5]
+];
+const WB_CAPS = [
+  [1.3, 7.4, '在 **WorkBuddy** 里，像平常一样说话'], [7.8, 11.0, '它会自己调用工作台的 **MCP 工具**'],
+  [11.4, 19.2, '要拍板的事、待确认的草稿，**一次列清楚**'], [19.8, 26.6, '一句「确认发送」，**照样要您点头**'],
+  [27.4, 33.0, '真的发出去了，**审计也记上了**'], [34.0, 38.6, '网页工作台**同步更新**，记录一条不少'],
+  [39.6, 42.0, '换成 **Codex、DSH**，也一样能用']
+];
+function buildWB() {
+  scene('wb', (el, s) => {
+    s.world = h('div', 'abs', el); css(s.world, 'left:0;top:0;width:3800px;height:1200px;transform-origin:0 0');
+    s.link = h('div', 'abs', s.world, `<svg width="3800" height="1200" style="position:absolute;left:0;top:0;overflow:visible">
+      <path class="lk" d="M 1708 520 C 1800 520 1860 520 1960 520" fill="none" stroke="#185FA5" stroke-width="4" stroke-dasharray="10 10" stroke-linecap="round"/>
+      <circle class="lkDot" r="9" fill="#185FA5"/>
+      <g class="lkTag" transform="translate(1834,470)"><rect x="-54" y="-24" width="108" height="48" rx="24" fill="#fff" stroke="#185FA5" stroke-width="2"/><text y="9" text-anchor="middle" font-family="Segoe UI" font-weight="700" font-size="22" fill="#185FA5">MCP</text></g></svg>`);
+    s.wbWin = h('div', 'abs', s.world); css(s.wbWin, 'left:0;top:0;width:1708px;height:960px;border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 60px 140px rgba(16,24,40,.18),0 12px 36px rgba(16,24,40,.08),0 0 0 1px rgba(16,24,40,.08)');
+    s.video = h('video', '', s.wbWin); s.video.muted = true; s.video.playsInline = true; s.video.preload = 'auto'; s.video.src = 'clips/wb_edit.webm'; css(s.video, 'display:block;width:1708px;height:960px');
+    s.app = h('div', 'abs', s.world); css(s.app, 'left:1960px;top:40px;width:1920px;height:1080px;transform:scale(.88);transform-origin:0 0;border-radius:20px;overflow:hidden;background:#fff;box-shadow:0 60px 140px rgba(16,24,40,.18),0 0 0 1px rgba(16,24,40,.07)');
+    s.video2 = h('video', '', s.app); s.video2.muted = true; s.video2.playsInline = true; s.video2.preload = 'auto'; s.video2.src = 'clips/wbsync.webm'; css(s.video2, 'display:block;width:1920px;height:1080px');
+    s.clients = h('div', 'abs', s.world, ['<i style="background:#185FA5">WB</i>WorkBuddy', '<i style="background:#1F2733">&lt;/&gt;</i>Codex', '<i style="background:#534AB7">D</i>DSH', '<i style="background:#0F6E56">+</i>任意 MCP 客户端'].map(x => `<span class="mcpc">${x}</span>`).join(''));
+    css(s.clients, 'left:0;width:3660px;top:1050px;text-align:center;transform:scale(1.7);transform-origin:1830px 0');
+    s.badge = h('div', 'abs', el); css(s.badge, 'right:56px;top:34px;padding:10px 20px;border-radius:14px;background:rgba(31,39,51,.82);color:#fff;font-family:var(--cnr);font-size:24px;letter-spacing:.04em;opacity:0;box-shadow:0 12px 30px rgba(16,24,40,.2)');
+    s.real = h('div', 'abs', el, '<i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#E5484D;margin-right:10px;vertical-align:1px"></i>本机 WorkBuddy 实录');
+    css(s.real, 'right:56px;bottom:40px;padding:8px 16px;border-radius:12px;background:rgba(255,255,255,.85);color:#1F2733;font-family:var(--cnr);font-size:20px;box-shadow:0 8px 24px rgba(16,24,40,.12);opacity:0');
+    buildChap(s);
+  }, (s, t) => renderWB(s, t), { in: SEAMS.wb[0], pre: 0, out: SEAMS.wb[1], post: 0, drift: 0 });
+}
+function renderWB(s, t) {
+  const u = t - s.a, ct = u - WB_IN;
+  const [cx, cy, sc] = camAt(WB_CAM, u);
+  s.world.style.transform = `translate(${(960 - cx * sc).toFixed(2)}px,${(520 - cy * sc).toFixed(2)}px) scale(${sc.toFixed(5)})`;
+  const vt = clamp(ct, 0, WBE.duration - .04);
+  const vt2 = clamp(u - WBT.syncStart, 0, (MARKS.wbsync?.duration || 8.1) - .04);
+  if (RENDER) { SEEKS.push(seekVideo(s.video, vt)); SEEKS.push(seekVideo(s.video2, vt2)); }
+  else { livePlay(s.video, vt, ct >= 0 && ct < WBE.duration - .05); livePlay(s.video2, vt2, u >= WBT.syncStart && vt2 < 8); }
+  // 加速标注（课程规范：AI 等待时间加速并标注）
+  const seg = WBE.segs.find(g => ct >= g.a && ct < g.b);
+  const fast = seg && seg.speed >= 3;
+  if (fast) s.badge.textContent = `⏩ ${seg.speed}× 加速 · 等待模型响应`;
+  const bOn = WBE.segs.filter(g => g.speed >= 3).reduce((m, g) => Math.max(m, P(ct, g.a, g.a + .25) * (1 - P(ct, g.b - .2, g.b))), 0);
+  s.badge.style.opacity = bOn.toFixed(3);
+  s.real.style.opacity = (P(u, 1.0, 1.6) * (1 - P(u, WBT.syncStart, WBT.syncStart + .6))).toFixed(3);
+  // MCP 连线：确认后信号从 WorkBuddy 流向工作台
+  const lk = s.link.querySelector('.lk'), dot = s.link.querySelector('.lkDot'), tag = s.link.querySelector('.lkTag');
+  const lo = P(u, WBT.syncStart - .6, WBT.syncStart); s.link.style.opacity = lo.toFixed(3);
+  lk.setAttribute('stroke-dashoffset', (-u * 40).toFixed(1));
+  const pp = P(u, WBT.syncStart, WBT.syncStart + 1.3, E.io3), L = lk.getTotalLength(), pt = lk.getPointAtLength(pp * L);
+  dot.setAttribute('cx', pt.x.toFixed(1)); dot.setAttribute('cy', pt.y.toFixed(1)); dot.style.opacity = (u > WBT.syncStart && u < WBT.syncStart + 1.5 ? 1 : 0);
+  tag.style.opacity = lo.toFixed(3);
+  [...s.clients.children].forEach((c, i) => { const p = P(u, WBT.pull[1] - .3 + i * .15, WBT.pull[1] + .4 + i * .15, E.out3); c.style.opacity = p.toFixed(3); c.style.transform = `translateY(${((1 - p) * 30).toFixed(1)}px)`; });
+}
+
+/* ======================================================================
+ * 片尾发布会合影（Q8）
+ * ==================================================================== */
+const CUTS = [ // [图, 落点x, 落点y, 宽, 飞入方向角(度), 静止旋转]——每个已展示功能各出一个代表元素
+  ['hub', 70, 70, 520, 200, -2], ['answer', 1280, 60, 580, 330, 2], ['kpi', 160, 420, 300, 180, 1.5],
+  ['kpi2', 1470, 430, 300, 0, -1.5], ['draft', 90, 790, 560, 160, 1], ['proactive', 1260, 780, 580, 20, -1]
+];
+function buildEnding() {
+  scene('outro', (el, s) => {
+    s.cuts = CUTS.map(c => { const img = h('img', 'cut', el); img.src = `clips/cut_${c[0]}.png`; img.style.width = c[3] + 'px'; return { img, c }; });
+    s.glow = h('div', 'abs', el); css(s.glow, 'left:510px;top:200px;width:900px;height:680px;border-radius:50%;background:radial-gradient(closest-side,#F5F6F8 58%,rgba(245,246,248,0))');
+    s.mark = h('div', 'abs', el, markSVG('m2')); css(s.mark, 'left:840px;top:230px;transform:scale(.72);transform-origin:50% 50%');
+    s.name = h('div', 'abs title shine', el, '老板智能工作台'); css(s.name, 'left:0;right:0;top:486px;text-align:center;font-size:84px;letter-spacing:.3em;text-indent:.3em');
+    s.tag = chars(el, '让每一个决策，都有据可依。', 'sub'); css(s.tag, 'left:0;right:0;top:622px;text-align:center;letter-spacing:.24em;text-indent:.24em;color:var(--text)');
+    s.foot = h('div', 'abs', el, '私有化 AI 办公中枢　·　WorkBuddy 主入口　·　开放 MCP'); css(s.foot, 'left:0;right:0;top:704px;text-align:center;font-family:var(--cnr);font-size:22px;letter-spacing:.22em;color:var(--text-2)');
+  }, (s, t) => {
+    const a = s.a;
+    const gaps = [0, .42, .76, 1.02, 1.22, 1.38];   // 越来越快地依次飞入（R2），满板后静止
+    s.cuts.forEach(({ img, c }, i) => {
+      const st = a + .2 + gaps[i], p = P(t, st, st + .95, E.out5);
+      const ang = c[4] * Math.PI / 180, dist = 1300 * (1 - p);
+      img.style.opacity = P(t, st, st + .25).toFixed(3);
+      img.style.transform = `translate(${(c[1] + Math.cos(ang) * dist).toFixed(1)}px,${(c[2] + Math.sin(ang) * dist).toFixed(1)}px) rotate(${(c[5] + (1 - p) * 10 * (i % 2 ? 1 : -1)).toFixed(2)}deg) scale(${lerp(.9, 1, p).toFixed(4)})`;
+      img.style.filter = blurStr((1 - p) * 10);
+    });
+    renderMark(s.mark, t, a + 1.9);
+    fadeEl(s.name, t, a + 2.5, 1e9, { dur: 1.4, blur: 14, dy: 12 });
+    s.name.style.backgroundPosition = `${lerp(100, 0, P(t, a + 4.0, a + 6.2, E.io3)).toFixed(1)}% 0`;
+    revealChars(s.tag, t, a + 3.4, { stagger: .07, dur: 1.1, blur: 8, dy: 10 });
+    fadeEl(s.foot, t, a + 4.6, 1e9, { dur: 1.2, blur: 6 });
+  }, { in: 'fade', pre: .1, out: 'none', post: 0, drift: .035 });
+}
+
+/* ======================================================================
+ * 背景：浅色纸面 + 极淡色晕 + 点阵（取自产品 hero-dots 纹理）
+ * ==================================================================== */
+const bg = $('#bg').getContext('2d'), fx = $('#fx').getContext('2d');
+const DOTS = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.fillStyle = 'rgba(31,39,51,.10)'; x.beginPath(); x.arc(16, 16, 1.1, 0, 6.283); x.fill(); return bg.createPattern(c, 'repeat'); })();
+const BLOBS = [{ c: '24,95,165', x: .22, y: .3, r: 900, ph: 0, a: .10 }, { c: '83,74,183', x: .8, y: .66, r: 950, ph: 2.1, a: .08 }, { c: '15,110,86', x: .55, y: .1, r: 700, ph: 4.2, a: .05 }];
+function drawBG(t) {
+  bg.fillStyle = '#F5F6F8'; bg.fillRect(0, 0, W, H);
+  const amt = kf(t, [[0, .2], [6, .5], [14.4, .4], [15.5, 1], [DUR, 1]]);
+  for (const b of BLOBS) {
+    const x = W * (b.x + .07 * Math.sin(t * .08 + b.ph)), y = H * (b.y + .06 * Math.cos(t * .06 + b.ph));
+    const g = bg.createRadialGradient(x, y, 0, x, y, b.r);
+    g.addColorStop(0, `rgba(${b.c},${(b.a * amt).toFixed(4)})`); g.addColorStop(1, `rgba(${b.c},0)`);
+    bg.fillStyle = g; bg.fillRect(0, 0, W, H);
+  }
+  bg.save(); bg.globalAlpha = kf(t, [[0, 0], [3, .5], [14.4, .7], [16, .55]]);
+  bg.translate((t * 6) % 32, (t * 3) % 32); bg.fillStyle = DOTS; bg.fillRect(-32, -32, W + 64, H + 64); bg.restore();
+}
+const SPEED = (() => { const r = rng(9); return Array.from({ length: 80 }, () => ({ a: r() * 6.283, d: r(), l: .2 + r() * .5, w: .6 + r() * 1.4 })); })();
+function drawFX(t) {
+  fx.clearRect(0, 0, W, H);
+  // 冷开场：一条主色细线从中心展开
+  const lp = P(t, .6, 3.2, E.outExpo) * (1 - P(t, 4.8, 6.2, E.io3));
+  if (lp > 0) {
+    const len = lerp(0, 900, P(t, .6, 3.4, E.outExpo));
+    const g = fx.createLinearGradient(960 - len, 0, 960 + len, 0);
+    g.addColorStop(0, 'rgba(24,95,165,0)'); g.addColorStop(.5, `rgba(24,95,165,${(.85 * lp).toFixed(3)})`); g.addColorStop(1, 'rgba(24,95,165,0)');
+    fx.fillStyle = g; fx.fillRect(960 - len, 560, len * 2, 2);
+    fx.fillStyle = `rgba(24,95,165,${lp.toFixed(3)})`; fx.beginPath(); fx.arc(960, 561, 4, 0, 6.283); fx.fill();
+  }
+  // 坍缩速度线 + 奇点
+  const k = P(t, 13.0, 14.45, E.in3);
+  if (k > 0 && t < 14.45) {
+    for (const s of SPEED) {
+      const r0 = lerp(1300, 40, clamp(k * 1.1 + s.d * .2)), r1 = r0 * (1 - s.l * k), ca = Math.cos(s.a + k), sa = Math.sin(s.a + k);
+      const g = fx.createLinearGradient(960 + ca * r0, 540 + sa * r0, 960 + ca * r1, 540 + sa * r1);
+      g.addColorStop(0, 'rgba(24,95,165,0)'); g.addColorStop(1, `rgba(24,95,165,${(.45 * k).toFixed(3)})`);
+      fx.strokeStyle = g; fx.lineWidth = s.w; fx.beginPath(); fx.moveTo(960 + ca * r0, 540 + sa * r0); fx.lineTo(960 + ca * r1, 540 + sa * r1); fx.stroke();
+    }
+    fx.fillStyle = `rgba(24,95,165,${k.toFixed(3)})`; fx.beginPath(); fx.arc(960, 540, 3 + 9 * k, 0, 6.283); fx.fill();
+  }
+  // 揭幕冲击波（双环）
+  const ft = t - 14.45;
+  if (ft > 0 && ft < 2.4) for (const [d, col] of [[0, '24,95,165'], [.12, '83,74,183']]) {
+    const pr = E.outExpo(clamp((ft - d) / 2.2)); if (pr <= 0) continue;
+    fx.strokeStyle = `rgba(${col},${(.5 * (1 - pr)).toFixed(3)})`; fx.lineWidth = 1.5 + 8 * (1 - pr);
+    fx.beginPath(); fx.arc(960, 356, 30 + pr * 1250, 0, 6.283); fx.stroke();
+  }
+}
+
+/* ======================================================================
+ * 组装与主渲染
+ * ==================================================================== */
+buildDemos(); buildWB(); buildEnding();
+/* 全局字幕轨：所有镜头的旁白字幕换算成全片时间，固定在画面底部中央 */
+const SUBS = [];
+for (const [name, D] of Object.entries(DEMOS)) for (const c of D.caps || []) SUBS.push([SH[name].a + CLIP_IN + c[0], SH[name].a + CLIP_IN + c[1], c[2]]);
+for (const c of WB_CAPS) SUBS.push([SH.wb.a + c[0], SH.wb.a + c[1], c[2]]);
+const subsEl = $('#subs'), scrim = $('#scrim');
+for (const s of SUBS) s.el = h('div', 'sub', subsEl, s[2].replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'));
+function renderSubs(t) {
+  let sc = 0;
+  for (const s of SUBS) {
+    const [a, b] = s, p = P(t, a, a + .5, E.out3), o = 1 - P(t, b - .45, b, E.io3), v = Math.min(p, o);
+    s.el.style.display = v > 0 ? 'block' : 'none'; if (v <= 0) continue;
+    s.el.style.opacity = v.toFixed(3);
+    s.el.style.filter = blurStr((1 - p) * 5 + (1 - o) * 4);
+    s.el.style.transform = `translateY(${((1 - p) * 10 - (1 - o) * 6).toFixed(1)}px)`;
+    sc = Math.max(sc, P(t, a - .3, a + .4) * (1 - P(t, b - .2, b + .5)));
+  }
+  scrim.style.opacity = sc.toFixed(3);
+}
+const FLASHES = [];
+const fade = $('#fade'), flash = $('#flash');
+function render(t) {
+  t = clamp(t, 0, DUR);
+  drawBG(t);
+  for (const s of scenes) { const on = inScene(s, t); s.el.style.display = on ? 'block' : 'none'; if (on) { sceneEnv(s, t); s.render(s, t); } renderChap(s, t); }
+  renderSubs(t);
+  drawFX(t);
+  let fl = 0; for (const c of FLASHES) fl = Math.max(fl, t < c ? P(t, c - .12, c, E.in3) : 1 - P(t, c, c + .35, E.out3));
+  flash.style.opacity = (fl * .92).toFixed(3);
+  fade.style.opacity = Math.max(1 - P(t, 0, .5), P(t, DUR - 1.2, DUR, E.io3)).toFixed(3);
+}
+const stage = $('#stage');
+function fit() { const s = Math.min(innerWidth / W, innerHeight / H); stage.style.transform = `scale(${s})`; stage.style.left = ((innerWidth - W * s) / 2) + 'px'; stage.style.top = ((innerHeight - H * s) / 2) + 'px'; }
+addEventListener('resize', fit); fit();
+
+window.__DURATION = DUR;
+window.__render = async t => { SEEKS.length = 0; render(t); await Promise.all(SEEKS); };
+window.__ready = (async () => {
+  await document.fonts.ready;
+  await Promise.all([...document.images].map(i => i.decode().catch(() => { })));
+  await Promise.all([...document.querySelectorAll('video')].map(v => v.readyState >= 1 ? 0 : new Promise(r => { v.addEventListener('loadedmetadata', r, { once: true }); v.addEventListener('error', r, { once: true }); })));
+  render(0); return true;
+})();
+
+/* ---------- 实时播放器 ---------- */
+if (!RENDER) {
+  const snd = $('#snd'), ui = $('#ui'), big = $('#big'), bar = $('#bar i'), tc = $('#tc');
+  let t0 = 0, base = 0, cur = parseFloat(new URLSearchParams(location.search).get('t') || 0);
+  const fmt = x => { x = Math.floor(x); return String(Math.floor(x / 60)).padStart(2, '0') + ':' + String(x % 60).padStart(2, '0'); };
+  const now = () => LIVE.playing ? base + (performance.now() - t0) / 1000 : cur;
+  function play() { if (cur >= DUR) cur = 0; LIVE.playing = true; base = cur; t0 = performance.now(); big.style.display = 'none'; try { snd.currentTime = cur; snd.play().catch(() => { }); } catch (e) { } $('#ppi').setAttribute('d', 'M3 1.5h3v11H3zM8 1.5h3v11H8z'); }
+  function pause() { cur = now(); LIVE.playing = false; snd.pause(); $('#ppi').setAttribute('d', 'M3 1.5v11l9-5.5z'); ui.classList.remove('hide'); }
+  function seek(x) { const was = LIVE.playing; if (was) pause(); cur = clamp(x, 0, DUR); render(cur); if (was) play(); }
+  (function loop() { const t = now(); if (LIVE.playing && t >= DUR) { cur = DUR; pause(); } render(t); bar.style.width = (100 * t / DUR) + '%'; tc.textContent = fmt(t) + ' / ' + fmt(DUR); requestAnimationFrame(loop); })();
+  big.onclick = () => play();
+  $('#pp').onclick = () => LIVE.playing ? pause() : play();
+  $('#bar').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * DUR); };
+  addEventListener('keydown', e => {
+    if (e.code === 'Space') { e.preventDefault(); LIVE.playing ? pause() : play(); }
+    if (e.code === 'ArrowRight') seek(now() + 3); if (e.code === 'ArrowLeft') seek(now() - 3);
+    if (e.key === 'f' || e.key === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  });
+  let idle; addEventListener('mousemove', () => { ui.classList.remove('hide'); clearTimeout(idle); idle = setTimeout(() => LIVE.playing && ui.classList.add('hide'), 1800); });
+}
+</script>
+</body>
+</html>

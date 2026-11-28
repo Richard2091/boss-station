@@ -44,6 +44,8 @@ npm install
 
 把 `mcp-server/mcp-config.snippet.json` 合并进 WorkBuddy 的 MCP 配置（按本机改 node 路径与 server.js 路径）。详见 `WORKBUDDY_INTEGRATION.md`。
 
+> 入口定位：**WorkBuddy 为主入口**；MCP Server 走标准 stdio 协议，Codex、DSH 等其他支持 MCP 的 Agent 客户端按同样方式配置即可接入，共享同一套工具、草稿闸门与审计。
+
 **4. 运行测试**
 
 ```bash
@@ -81,6 +83,7 @@ python run_tests.py --api-only  # 只跑 API
 ├── app.js                   # 交互逻辑、渲染函数、确认流程、本地后端联动
 ├── knowledge-engine.js      # 本地文件解析（xlsx/docx/pdf）与检索溯源
 ├── fx.js / fx.css           # 视觉炫技层（开场动画、数据中枢、追光、光球、暗夜过渡）
+├── promo/                   # 产品宣传演示片（真实页面虚拟时钟采集 + HTML 时间轴 + 合成配乐，见 promo/README.md）
 ├── config.js                # ★ 标品配置文件（换客户只改这里）
 ├── config.retail.example.js # 零售行业示例配置（行业秒切）
 ├── cloud.js                 # 云服务接入层（登录/草稿/审计/LLM）

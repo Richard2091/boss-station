@@ -12,3 +12,9 @@ __pycache__/
 backend/.venv/
 backend/*.db
 backend/.env
+
+# 宣传片生成物（可由 promo/*.mjs 重新生成）
+promo/out/
+promo/soundtrack.wav
+promo/node_modules/
+promo/clips/
