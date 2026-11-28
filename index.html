@@ -5,8 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>卓越公司 · 老板智能工作台（演示）</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="fx.css">
 </head>
 <body>
+<!-- 开场启动序列：静态外壳先显示，遮住 CDN 脚本加载；fx.js 就绪后填充内容并播放 -->
+<div class="fx-boot" id="fxBoot"><div class="fx-boot-grid"></div><div class="fx-boot-glow"></div></div>
+<script>
+  try {
+    if (sessionStorage.getItem('fx_booted') || /nosplash/.test(location.search) ||
+        (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      document.getElementById('fxBoot').remove();
+    } else {
+      // 兜底：脚本异常未能接管时 8 秒后自动移除，避免挡住页面
+      setTimeout(function () {
+        var el = document.getElementById('fxBoot');
+        if (el && !el.classList.contains('run')) el.remove();
+      }, 8000);
+    }
+  } catch (e) {}
+</script>
 <svg style="display:none">
   <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
   <symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M9 5h6M8 13h.01M16 13h.01M9 17h6"/></symbol>
@@ -86,9 +103,15 @@
     <div class="content">
       <!-- ===== Dashboard ===== -->
       <section class="view active" id="view-dashboard">
-        <div class="page-head">
-          <div class="page-title" id="greeting">早上好，张总</div>
-          <div class="page-desc" id="dashboardDesc">今日 3 项待审批，2 条风险预警需要您关注。</div>
+        <div class="card hero" id="heroCard">
+          <div class="hero-dots"></div>
+          <div class="hero-left">
+            <div class="hero-eyebrow"><i></i>AI 经营中枢 · 实时运行中</div>
+            <div class="page-title hero-title" id="greeting">早上好，张总</div>
+            <div class="page-desc" id="dashboardDesc">今日 3 项待审批，2 条风险预警需要您关注。</div>
+            <div class="hero-stats" id="heroStats"></div>
+          </div>
+          <div class="hero-viz" id="heroViz"></div>
         </div>
         <div class="card brief-card" id="morningBriefCard"></div>
         <div class="grid kpi-grid" id="kpiGrid"></div>
@@ -132,7 +155,7 @@
         <div class="assistant-layout">
           <div class="card chat-card">
             <div class="chat-head">
-              <div class="avatar-bot">AI</div>
+              <div class="ai-orb" id="aiOrb"><span>AI</span></div>
               <div>
                 <div class="chat-head-title" id="botHeadTitle">分身 · 小卓</div>
                 <div class="chat-head-sub" id="botHeadSub">已接入知识库、财务与 CRM 数据</div>
@@ -350,6 +373,7 @@
 <script src="config.js"></script>
 <script>window.PRESET_DEFAULT = window.CONFIG;</script>
 <script src="knowledge-engine.js"></script>
+<script src="fx.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

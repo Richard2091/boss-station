@@ -80,6 +80,7 @@ python run_tests.py --api-only  # 只跑 API
 ├── styles.css               # 样式、主题变量、响应式布局
 ├── app.js                   # 交互逻辑、渲染函数、确认流程、本地后端联动
 ├── knowledge-engine.js      # 本地文件解析（xlsx/docx/pdf）与检索溯源
+├── fx.js / fx.css           # 视觉炫技层（开场动画、数据中枢、追光、光球、暗夜过渡）
 ├── config.js                # ★ 标品配置文件（换客户只改这里）
 ├── config.retail.example.js # 零售行业示例配置（行业秒切）
 ├── cloud.js                 # 云服务接入层（登录/草稿/审计/LLM）

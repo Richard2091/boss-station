@@ -125,6 +125,7 @@ function renderKPIs() {
     const arrow = k.dir === 'up' ? '↑' : k.dir === 'down' ? '↓' : '';
     const cls = k.dir === 'up' ? 'up' : k.dir === 'down' ? 'down' : '';
     return `<div class="card kpi" style="animation-delay:${i * 45}ms">
+      ${window.FX ? FX.sparkHtml(k, i) : ''}
       <div class="kpi-label">${k.label}</div>
       <div class="kpi-value" data-raw="${esc(k.value)}">${k.value}</div>
       <div class="kpi-change ${cls}">${arrow} ${k.change}</div>
@@ -432,10 +433,13 @@ async function botMessage(question) {
     </div>`);
   scrollChat();
 
+  window.FX && FX.orb('thinking');
   await renderOrchestration($('orch-' + botId), steps);
   const answerEl = $('answer-' + botId);
   answerEl.style.display = '';
+  window.FX && FX.orb('speaking');
   typeText(answerEl, resp.answer, 14, () => {
+    window.FX && FX.orb('idle');
     let html = renderSourcesHtml(resp.sources);
     if (resp.draft) {
       html += renderDraftCardHtml(resp.draft);
@@ -1300,7 +1304,9 @@ function applyTheme(theme, rerenderChart) {
 
 function toggleTheme() {
   const cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
-  applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+  const run = () => applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+  if (window.FX) FX.themeSwitch(run, $('themeToggleBtn'));
+  else run();
 }
 
 function switchPreset(key) {
@@ -1321,6 +1327,7 @@ function switchPreset(key) {
   });
 
   applyBrand();
+  window.FX && FX.renderHero();
   renderMorningBrief();
   renderKPIs();
   renderChart();
@@ -1423,6 +1430,7 @@ function getCmdkCommands() {
     ...DATA.quickQs.map(q => ({ group: '快捷提问', label: q, hint: '向分身提问', icon: '#i-bot', run: () => { goView('assistant'); botMessage(q); } })),
     { group: '操作', label: '上传真实文档 / 报表', hint: '支持 PDF / Word / Excel / CSV', icon: '#i-book', run: () => { goView('assistant'); triggerFileUpload(true); } },
     { group: '操作', label: '切换暗夜投影 / 浅色模式', hint: '高管会议室大屏模式', icon: '#i-grid', run: () => toggleTheme() },
+    { group: '操作', label: '重播开场动画', hint: '演示开场用', icon: '#i-grid', run: () => { goView('dashboard'); window.FX && FX.boot(true); } },
     { group: '操作', label: '切换行业：制造标品（卓越公司）', hint: '零代码切配置', icon: '#i-database', run: () => switchPreset('default') },
     { group: '操作', label: '切换行业：连锁零售（悦生活）', hint: '零代码切配置', icon: '#i-database', run: () => switchPreset('retail') },
     { group: '操作', label: '打开本地知识库搜索', hint: '聚焦搜索框', icon: '#i-search', run: () => { goView('knowledge'); $('kbSearch').focus(); } },
@@ -1482,6 +1490,7 @@ function init() {
     state.uploadedDocs = KnowledgeEngine.loadUploadedDocs();
   }
   applyBrand();
+  window.FX && FX.renderHero();
   renderMorningBrief();
   renderKPIs();
   renderChart();
@@ -1578,6 +1587,8 @@ function init() {
         <div class="msg-time">${now()}</div>
       </div>
     </div>`;
+
+  window.FX && FX.boot();
 }
 function quickAsk(q) { botMessage(q); }
 
