@@ -1,9 +1,9 @@
 {
   "mcpServers": {
     "boss-workbench": {
-      "command": "C:/Users/Windows/.workbuddy/binaries/node/versions/22.22.2-6/node",
+      "command": "C:/Application/NodeJS/24.13.0/node.exe",
       "args": [
-        "D:/Program/AIProject/boss-station/mcp-server/server.js"
+        "D:/data/AI/Projects/boss-station/mcp-server/server.js"
       ],
       "env": {
         "WORKBENCH_API_BASE": "http://127.0.0.1:8000",

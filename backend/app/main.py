@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from . import models
 from .database import engine
-from .routers import auth, metrics, assistant, drafts, messages, audit, knowledge, brand
+from .routers import auth, metrics, assistant, drafts, messages, audit, knowledge, brand, realtime
 
 models.Base.metadata.create_all(bind=engine)
 
@@ -21,6 +21,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_list,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -35,6 +36,7 @@ app.include_router(drafts.router, prefix=PREFIX)
 app.include_router(messages.router, prefix=PREFIX)
 app.include_router(audit.router, prefix=PREFIX)
 app.include_router(knowledge.router, prefix=PREFIX)
+app.include_router(realtime.router, prefix=PREFIX)
 
 
 @app.get("/health")

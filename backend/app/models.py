@@ -88,3 +88,50 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(50))
     detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+
+
+class ProactivePolicy(Base):
+    """Cole 风格主动策略配置（每租户一条）。"""
+    __tablename__ = "proactive_policies"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    mode: Mapped[str] = mapped_column(String(20), default="assist")  # off / observe / assist
+    whitelist_json: Mapped[str] = mapped_column(Text, default="[]")
+    blacklist_keywords_json: Mapped[str] = mapped_column(Text, default="[]")
+    focus_keywords_json: Mapped[str] = mapped_column(Text, default="[]")
+    cooldown_minutes: Mapped[int] = mapped_column(Integer, default=30)
+    quiet_hours: Mapped[str] = mapped_column(String(30), default="22:00-08:00")
+    persona_notes: Mapped[str] = mapped_column(Text, default="短句直给结论、去客服腔、无依据不编造、对外消息只给建议由老板自己发")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ProactiveItem(Base):
+    """Cole 筛出的高价值主动关注事项（给结论+判断+回复建议，不代发）。"""
+    __tablename__ = "proactive_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, index=True)
+    conversation: Mapped[str] = mapped_column(String(120), default="")
+    sender: Mapped[str] = mapped_column(String(100))
+    channel: Mapped[str] = mapped_column(String(20), default="微信")
+    content: Mapped[str] = mapped_column(Text)
+    priority: Mapped[str] = mapped_column(String(20), default="normal")  # urgent / high / normal
+    category: Mapped[str] = mapped_column(String(50), default="业务跟进")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    judgment: Mapped[str] = mapped_column(Text, default="")
+    suggested_reply: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="open", index=True)  # open / copied / handled / dismissed / snoozed
+    external_key: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
+class RealtimeFunnelStat(Base):
+    """实时消息过滤漏斗累计统计（每租户一条）。"""
+    __tablename__ = "realtime_funnel_stats"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    tenant_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    total_seen: Mapped[int] = mapped_column(Integer, default=0)
+    ignored_count: Mapped[int] = mapped_column(Integer, default=0)
+    archived_count: Mapped[int] = mapped_column(Integer, default=0)
+    proactive_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_event_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

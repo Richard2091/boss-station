@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     secret_key: str = "dev-secret-change-me-in-production"
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 720
-    cors_origins: str = "http://localhost:8123,http://127.0.0.1:8123"
+    cors_origins: str = "http://localhost:8123,http://127.0.0.1:8123,http://localhost:8000,http://127.0.0.1:8000,null"
 
     @property
     def cors_list(self):

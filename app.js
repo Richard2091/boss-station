@@ -36,6 +36,11 @@ const state = {
   drafts: [],       // 待确认草稿 {id, text, origText, edited, target, source, streamIdx}
   msgReplies: {},   // streamIndex -> reply text
   uploadedDocs: [], // 用户本地上传并解析的真实文件
+  proactiveItems: [],
+  funnel: { total_seen: 0, ignored_count: 0, archived_count: 0, proactive_count: 0 },
+  proactiveMode: 'assist',
+  localApiToken: null,
+  localBackendReady: false,
   sourceRegistry: {},
   uploadFromChat: false,
   presetKey: 'default',
@@ -875,6 +880,7 @@ function draftReplyForMessage(idx) {
 function renderPending() {
   const el = $('pendingDrafts');
   renderLiveStatus();
+  renderProactiveQueue();
   if (!state.drafts.length) {
     el.innerHTML = `<div class="empty-hint">暂无待确认草稿<br><span style="font-size:11px">在数字分身中提出涉及对外动作的请求后会生成草稿</span></div>`;
     return;
@@ -889,6 +895,220 @@ function renderPending() {
         <button class="btn btn-sm" onclick="rejectDraft('${esc(d.id)}')">放弃</button>
       </div>
     </div>`).join('');
+}
+
+/* ============ Cole 主动关注队列 + 本地后端实时联动 ============ */
+const LOCAL_API_BASE = 'http://127.0.0.1:8000';
+
+async function localFetch(path, options = {}, timeoutMs = 1800) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    if (state.localApiToken) headers.Authorization = `Bearer ${state.localApiToken}`;
+    const res = await fetch(`${LOCAL_API_BASE}${path}`, { ...options, headers, signal: ctrl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function tryConnectLocalBackend() {
+  try {
+    await localFetch('/health', {}, 1000);
+    const loginRes = await localFetch('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username: 'admin', password: 'admin123', tenant: state.presetKey === 'retail' ? 'retail' : 'default' }),
+    }, 1500);
+    state.localApiToken = loginRes.access_token;
+    state.localBackendReady = true;
+    await syncRealtimeFromBackend();
+  } catch (e) {
+    state.localBackendReady = false;
+  }
+  renderRealtimeBar();
+  renderProactiveQueue();
+}
+
+async function syncRealtimeFromBackend() {
+  if (!state.localBackendReady) return;
+  try {
+    const [st, items] = await Promise.all([
+      localFetch('/api/realtime/status'),
+      localFetch('/api/realtime/proactive?status=open'),
+    ]);
+    if (st.funnel) state.funnel = st.funnel;
+    if (st.policy && st.policy.mode) state.proactiveMode = st.policy.mode;
+    state.proactiveItems = Array.isArray(items) ? items : [];
+    renderRealtimeBar();
+    renderProactiveQueue();
+    renderLiveStatus();
+  } catch (e) {
+    state.localBackendReady = false;
+    renderRealtimeBar();
+  }
+}
+
+function renderRealtimeBar() {
+  const badge = $('rtConnBadge');
+  const funnelEl = $('rtFunnelStats');
+  if (badge) {
+    badge.textContent = state.localBackendReady ? '已连本地后端 · 与 WorkBuddy 实时共享' : '演示态（未连后端，本地可模拟）';
+    badge.classList.toggle('connected', state.localBackendReady);
+  }
+  if (funnelEl) {
+    const f = state.funnel || {};
+    funnelEl.textContent = `总扫描 ${f.total_seen || 0} · 滤除闲聊 ${f.ignored_count || 0} · 静默归档 ${f.archived_count || 0} · 主动关注 ${f.proactive_count || 0}`;
+  }
+  document.querySelectorAll('#rtPolicySwitch .seg-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === state.proactiveMode);
+  });
+}
+
+function renderProactiveQueue() {
+  const el = $('proactiveList');
+  if (!el) return;
+  const openItems = (state.proactiveItems || []).filter(it => it.status === 'open');
+  if (!openItems.length) {
+    el.innerHTML = `<div class="empty-hint" style="padding:14px 0">暂无高价值待关注事项<br><span style="font-size:11px">点上方「模拟实时进消息」体验 Cole 三道过滤闸门</span></div>`;
+    return;
+  }
+  el.innerHTML = openItems.map(it => {
+    const prioCls = it.priority === 'urgent' ? 'prio-urgent' : (it.priority === 'high' ? 'prio-high' : '');
+    const safeId = esc(it.id).replace(/'/g, '&#39;');
+    return `
+      <div class="proactive-card ${prioCls}">
+        <div class="proactive-head">
+          <span class="proactive-sender">${esc(it.sender)} · ${esc(it.channel)}</span>
+          <span class="proactive-cat">${esc(it.category || '重点事项')}</span>
+        </div>
+        <div class="proactive-raw">原消息：${esc(it.content)}</div>
+        <div class="proactive-judge">小柯判断：${esc(it.judgment)}</div>
+        <div class="proactive-reason">筛选依据：${esc(it.reason)}</div>
+        <textarea class="draft-editor proactive-reply" id="pro-reply-${safeId}" oninput="updateProactiveReply('${safeId}', this.value)">${esc(it.suggested_reply || '')}</textarea>
+        <div class="proactive-actions">
+          <button class="btn btn-primary btn-sm" type="button" onclick="actProactive('${safeId}', 'copied')">复制回复自己发</button>
+          <button class="btn btn-sm" type="button" onclick="actProactive('${safeId}', 'handled')">标已处理</button>
+          <button class="btn btn-sm" type="button" onclick="actProactive('${safeId}', 'dismissed')">忽略</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function updateProactiveReply(id, val) {
+  const it = state.proactiveItems.find(x => String(x.id) === String(id));
+  if (it) it.suggested_reply = val;
+}
+
+async function actProactive(id, action) {
+  const it = state.proactiveItems.find(x => String(x.id) === String(id));
+  if (!it) return;
+  const replyText = ($('pro-reply-' + id)?.value || it.suggested_reply || '').trim();
+  if (action === 'copied' && replyText && navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(replyText); } catch (e) {}
+  }
+
+  if (state.localBackendReady) {
+    try {
+      await localFetch(`/api/realtime/proactive/${id}/action`, {
+        method: 'POST',
+        body: JSON.stringify({ action, edited_reply: replyText }),
+      });
+      await syncRealtimeFromBackend();
+    } catch (e) {
+      toast('同步后端失败：' + (e.message || ''));
+      return;
+    }
+  } else {
+    it.status = action;
+    renderProactiveQueue();
+    renderLiveStatus();
+  }
+
+  const label = { copied: '复制回复建议', handled: '标记主动事项已处理', dismissed: '忽略主动提醒' }[action] || action;
+  addAudit(label, `${it.sender} · ${it.category}`);
+  toast(action === 'copied' ? '已复制建议回复到剪贴板，请切到微信直接发送' : '已更新主动关注队列');
+}
+
+async function setProactiveMode(mode) {
+  state.proactiveMode = mode;
+  if (state.localBackendReady) {
+    try {
+      await localFetch('/api/realtime/policy', { method: 'PUT', body: JSON.stringify({ mode }) });
+    } catch (e) {}
+  }
+  renderRealtimeBar();
+  addAudit('更新主动过滤模式', `切换为 ${mode}`);
+  toast(`Cole 主动模式已切换为：${mode}`);
+}
+
+async function detectLocalWechat() {
+  if (!state.localBackendReady) {
+    toast('探测本机微信 4.x 数据库目录需要先启动 backend 服务（127.0.0.1:8000）');
+    return;
+  }
+  try {
+    const res = await localFetch('/api/realtime/detect', { method: 'POST', body: '{}' }, 4000);
+    if (!res.count) {
+      toast('未检测到本地微信 db_storage 目录，可使用「模拟实时进消息」演示');
+    } else {
+      toast(`检测到 ${res.count} 个本地微信目录：${res.accounts.map(a => a.account).join('、')}`);
+    }
+  } catch (e) {
+    toast('探测失败：' + (e.message || ''));
+  }
+}
+
+async function simulateRealtimeWechat() {
+  if (state.localBackendReady) {
+    try {
+      const res = await localFetch('/api/realtime/simulate', { method: 'POST', body: '{}' }, 4000);
+      await syncRealtimeFromBackend();
+      const b = res.batch || {};
+      addAudit('实时微信流研判', `扫描 ${b.seen} 条，滤除 ${b.ignored} 条，主动提醒 ${b.proactive} 条`);
+      toast(`已扫描 ${b.seen} 条微信消息：滤除闲聊 ${b.ignored} 条，筛出 ${b.proactive} 条待您关注`);
+      return;
+    } catch (e) {}
+  }
+
+  // 纯前端离线降级模拟（同样走 Cole 过滤漏斗语义）
+  const f = state.funnel;
+  f.total_seen += 6;
+  f.ignored_count += 2;
+  f.archived_count += (state.proactiveMode === 'assist' ? 1 : 4);
+  if (state.proactiveMode === 'assist') {
+    f.proactive_count += 3;
+    const stamp = Date.now();
+    const samples = [
+      {
+        id: 'sim-' + stamp + '-1', sender: '陈强（重点客户）', channel: '微信', priority: 'urgent',
+        category: '风险预警与紧急客诉', content: '张总，上周说的设备交期再不给准信，我们这周就要走违约条款重新评估备选供应商了。',
+        reason: '命中关键词：交期、违约、再不', judgment: '陈强在催明确口径且带违约风险，建议今天直接兜底给时间表。',
+        suggested_reply: '陈总你好，问题我已盯上，今天下午3点前让交付负责人给你明确时间表，不会耽误你们节点。', status: 'open',
+      },
+      {
+        id: 'sim-' + stamp + '-2', sender: '孙磊（核心供应商）', channel: '微信', priority: 'high',
+        category: '商务决策与资金审批', content: '上游原材料涨价 12%，下月新订单按原合同价供货有困难，需要您今天给个口径。',
+        reason: '命中关键词：涨价、合同', judgment: '孙磊提出涨价诉求，建议先锁死老订单价格、新单按梯度谈。',
+        suggested_reply: '孙总你好，涨价情况收到。现有在途订单按原合同执行，下月新单让采购今天下午和你对接阶梯报价。', status: 'open',
+      },
+      {
+        id: 'sim-' + stamp + '-3', sender: '李伟（销售总监）', channel: '企微', priority: 'high',
+        category: '商务决策与资金审批', content: '华信集团 280 万续约审批单已到最后一步，对方催今天下午 4 点前确认用印。',
+        reason: '命中关键词：续约、用印、280万', judgment: '华信续约走用印节点，核对回款条款后可直接拍板。',
+        suggested_reply: '条款我这边确认没问题，按流程今天走完用印，签完同步对方财务。', status: 'open',
+      },
+    ];
+    state.proactiveItems = [...samples, ...state.proactiveItems];
+    toast('已扫描 6 条实时消息：滤除闲聊 2 条，静默归档 1 条，主动关注 3 条');
+  } else {
+    toast(`已扫描 6 条实时消息（当前为 ${state.proactiveMode} 模式，未弹主动提醒）`);
+  }
+  renderRealtimeBar();
+  renderProactiveQueue();
+  renderLiveStatus();
+  addAudit('模拟实时微信流', '完成 Cole 过滤漏斗与主动研判');
 }
 
 /* ============ 数据接入 ============ */
@@ -1056,9 +1276,10 @@ function applyBrand() {
 function renderLiveStatus() {
   const pill = $('liveStatusPill');
   if (!pill) return;
-  const pCount = state.drafts.length;
+  const openProactive = (state.proactiveItems || []).filter(x => x.status === 'open').length;
+  const pCount = state.drafts.length + openProactive;
   const uCount = state.uploadedDocs.length;
-  pill.textContent = `待拍板 ${pCount} · 真实文件 ${uCount}`;
+  pill.textContent = `待关注 ${pCount} · 真实文件 ${uCount}`;
   pill.classList.toggle('has-pending', pCount > 0);
 }
 
@@ -1132,6 +1353,7 @@ function switchPreset(key) {
   }
   addAudit('切换行业模板', `${C.brand.company}（零代码配置化切换）`);
   toast(`已切换至「${C.brand.company}」行业模板（代码一行未改）`);
+  tryConnectLocalBackend();
 }
 
 let activeRecognition = null;
@@ -1271,6 +1493,8 @@ function init() {
   renderStream();
   renderPending();
   renderLiveStatus();
+  renderRealtimeBar();
+  renderProactiveQueue();
   renderSources();
   renderConnectors();
   renderAudit();
@@ -1282,7 +1506,13 @@ function init() {
   $('voiceBtn')?.addEventListener('click', () => toggleVoiceInput('chatInput', $('voiceBtn'), true));
   $('themeToggleBtn')?.addEventListener('click', toggleTheme);
   $('liveStatusPill')?.addEventListener('click', () => {
-    goView(state.drafts.length ? 'messages' : 'knowledge');
+    const openProactive = (state.proactiveItems || []).some(x => x.status === 'open');
+    goView((state.drafts.length || openProactive) ? 'messages' : 'knowledge');
+  });
+  $('rtSimBtn')?.addEventListener('click', simulateRealtimeWechat);
+  $('rtDetectBtn')?.addEventListener('click', detectLocalWechat);
+  document.querySelectorAll('#rtPolicySwitch .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => setProactiveMode(btn.dataset.mode));
   });
   document.querySelectorAll('#industrySwitch .seg-btn').forEach(btn => {
     btn.addEventListener('click', () => switchPreset(btn.dataset.preset));
@@ -1336,6 +1566,7 @@ function init() {
       if (q) { goView('assistant'); botMessage(q); }
     }
   });
+  tryConnectLocalBackend();
   initCloud();
 
   // 初始欢迎消息（来自配置）

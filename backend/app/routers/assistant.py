@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from ..database import get_db
-from ..models import User, Tenant, Draft
+from ..models import User, Tenant, Draft, Message
 from ..deps import get_current_user
 from ..schemas import ChatIn, ChatOut, DraftOut
 from ..assistant_engine import get_response, load_tenant_config
@@ -19,12 +19,21 @@ def chat(payload: ChatIn, db: Session = Depends(get_db), current: User = Depends
     draft_out = None
     if resp.get("draft"):
         d = resp["draft"]
+        msg_id = None
+        stream_idx = d.get("streamIdx")
+        if stream_idx is not None:
+            msgs = db.query(Message).filter(Message.tenant_id == current.tenant_id).order_by(Message.id).all()
+            if isinstance(stream_idx, int) and 0 <= stream_idx < len(msgs):
+                msg_id = msgs[stream_idx].id
+            elif msgs:
+                msg_id = msgs[0].id
         draft = Draft(
             tenant_id=current.tenant_id,
             text=d.get("text", ""),
             target=d.get("target", ""),
             source=d.get("source"),
             status="pending",
+            message_id=msg_id,
             created_by=current.id,
         )
         db.add(draft)

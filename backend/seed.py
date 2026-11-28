@@ -36,7 +36,8 @@ def seed(which: str = "main", reset: bool = False):
 
     try:
         if reset:
-            for model in [models.AuditLog, models.Draft, models.Message,
+            for model in [models.ProactiveItem, models.ProactivePolicy, models.RealtimeFunnelStat,
+                          models.AuditLog, models.Draft, models.Message,
                           models.Document, models.Metric, models.User, models.Tenant]:
                 db.query(model).delete()
             db.commit()

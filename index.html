@@ -200,19 +200,38 @@
       <!-- ===== Messages ===== -->
       <section class="view" id="view-messages">
         <div class="page-head">
-          <div class="page-title">消息中心</div>
-          <div class="page-desc">企微为主入口，个人微信消息经转发汇入。分身生成的回复草稿在此确认后发送。</div>
+          <div class="page-title">消息中心 · 微信实时监听与 Cole 主动研判</div>
+          <div class="page-desc">只读获取微信/企微消息，自动滤除闲聊与广告；高价值事项进入主动关注队列，给判断与可复制回复建议，由老板自己发。</div>
+        </div>
+        <div class="card realtime-bar" id="realtimeBar">
+          <div class="rt-top">
+            <div class="rt-status-group">
+              <span class="rt-badge" id="rtConnBadge">演示态（未连后端）</span>
+              <span class="rt-funnel" id="rtFunnelStats">扫描 0 · 滤除闲聊 0 · 静默归档 0 · 主动关注 0</span>
+            </div>
+            <div class="rt-actions">
+              <div class="seg-switch" id="rtPolicySwitch" title="Cole 主动过滤模式">
+                <button class="seg-btn active" type="button" data-mode="assist">主动建议</button>
+                <button class="seg-btn" type="button" data-mode="observe">仅观察</button>
+                <button class="seg-btn" type="button" data-mode="off">关闭</button>
+              </div>
+              <button class="btn btn-sm" id="rtDetectBtn" type="button" title="扫描本机微信 4.x 数据库目录">探测微信库</button>
+              <button class="btn btn-primary btn-sm" id="rtSimBtn" type="button">模拟实时进消息</button>
+            </div>
+          </div>
         </div>
         <div class="msg-layout">
           <div class="card msg-stream-card">
             <div class="stream-head">
-              <div class="card-title">消息流</div>
+              <div class="card-title">高价值消息流</div>
               <span class="card-sub" id="streamSummary">企微 3 · 微信 2</span>
             </div>
             <div class="stream-body" id="streamBody"></div>
           </div>
           <div class="card">
-            <div class="panel-title">待确认草稿</div>
+            <div class="panel-title">Cole 主动关注队列（给建议 · 自己发）</div>
+            <div id="proactiveList"></div>
+            <div class="panel-title" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border)">待确认草稿（兼容 L2 确认）</div>
             <div id="pendingDrafts"></div>
           </div>
         </div>
