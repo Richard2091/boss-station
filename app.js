@@ -1,19 +1,32 @@
 /* ============ 从标品配置读取数据 ============
  * 换客户只需修改 config.js，本文件无需改动 */
-const C = window.CONFIG;
-const DATA = {
-  kpis: C.metrics.kpis,
-  trend: C.metrics.trend,
-  regions: C.metrics.regions,
-  todos: C.widgets.todos,
-  risks: C.widgets.risks,
-  focus: C.widgets.focus,
-  schedule: C.widgets.schedule,
-  docs: C.knowledge.docs,
-  stream: C.messages.stream,
-  quickQs: C.assistant.quickQs,
-  permList: C.assistant.permList
-};
+let C = window.CONFIG;
+const DATA = {};
+let viewTitles = {};
+
+function syncDataFromConfig() {
+  DATA.kpis = C.metrics.kpis;
+  DATA.trend = C.metrics.trend;
+  DATA.regions = C.metrics.regions;
+  DATA.todos = C.widgets.todos;
+  DATA.risks = C.widgets.risks;
+  DATA.focus = C.widgets.focus;
+  DATA.schedule = C.widgets.schedule;
+  DATA.docs = C.knowledge.docs;
+  DATA.stream = C.messages.stream;
+  DATA.quickQs = C.assistant.quickQs;
+  DATA.permList = C.assistant.permList;
+  viewTitles = {
+    dashboard: ['总览驾驶舱', `${C.brand.date} · 数据更新于 ${C.brand.syncTime}`],
+    assistant: ['数字分身', '检索知识库与业务数据，生成草稿经确认后执行'],
+    knowledge: ['本地知识库', '文档本地存储，检索可追溯来源'],
+    messages: ['消息中心', '企微为主入口 · 个人微信经转发汇入'],
+    sources: ['数据接入', '业务系统经适配层统一映射为标准经营字段'],
+    connectors: ['业务连接器', '外部系统接入载体 · 所有对外动作走 L2 闸门'],
+    audit: ['审计留痕', '全量操作记录，可回溯']
+  };
+}
+syncDataFromConfig();
 
 /* ============ 状态 ============ */
 const state = {
@@ -25,6 +38,8 @@ const state = {
   uploadedDocs: [], // 用户本地上传并解析的真实文件
   sourceRegistry: {},
   uploadFromChat: false,
+  presetKey: 'default',
+  trendPeriod: 'month',
   kbFilter: '全部',
   kbQuery: '',
   busy: false
@@ -61,15 +76,6 @@ function addAudit(action, detail) {
 }
 
 /* ============ 导航 ============ */
-const viewTitles = {
-  dashboard: ['总览驾驶舱', `${C.brand.date} · 数据更新于 ${C.brand.syncTime}`],
-  assistant: ['数字分身', '检索知识库与业务数据，生成草稿经确认后执行'],
-  knowledge: ['本地知识库', '文档本地存储，检索可追溯来源'],
-  messages: ['消息中心', '企微为主入口 · 个人微信经转发汇入'],
-  sources: ['数据接入', '业务系统经适配层统一映射为标准经营字段'],
-  connectors: ['业务连接器', '外部系统接入载体 · 所有对外动作走 L2 闸门'],
-  audit: ['审计留痕', '全量操作记录，可回溯']
-};
 document.querySelectorAll('.nav-item').forEach(item => {
   item.addEventListener('click', () => {
     const v = item.dataset.view;
@@ -125,39 +131,170 @@ function renderKPIs() {
   });
 }
 
+function renderMorningBrief() {
+  const box = $('morningBriefCard');
+  if (!box) return;
+  const k0 = DATA.kpis[0] || { label: '核心营收', value: '—', change: '' };
+  const sortedRegions = [...(DATA.regions || [])].sort((a, b) => a.value - b.value);
+  const weakRegion = sortedRegions[0];
+  const topTodo = (DATA.todos && DATA.todos.items && DATA.todos.items[0]) || '暂无待审批事项';
+  const topRisk = (DATA.risks && DATA.risks.items && DATA.risks.items[0]) || '暂无重点风险';
+
+  const chips = [
+    {
+      k: '经营焦点 · 点击解读',
+      v: `${k0.label} ${k0.value}（${k0.change}）${weakRegion ? ` · 需关注 ${weakRegion.name} ${weakRegion.value}%` : ''}`,
+      q: `请结合当前${k0.label}和${weakRegion ? weakRegion.name : '各区域'}表现做个简要经营点评`,
+    },
+    {
+      k: `待拍板 (${DATA.todos?.tag || '0'})`,
+      v: topTodo,
+      q: `帮我评估待审批事项「${topTodo}」以及需要注意的条款`,
+    },
+    {
+      k: `头号风险 (${DATA.risks?.tag || '0'})`,
+      v: topRisk,
+      q: `展开说说当前风险预警「${topRisk}」以及应对建议`,
+    },
+  ];
+
+  box.innerHTML = `
+    <div class="brief-head">
+      <div class="brief-title">
+        <span>AI 今日晨报 · ${esc(C.assistant.botName)}为您划重点</span>
+        <span class="brief-badge">点击任一要点直接追问</span>
+      </div>
+      <span class="card-sub">${esc(C.brand.dataSources)} · ${esc(C.brand.syncTime)}</span>
+    </div>
+    <div class="brief-chips">
+      ${chips.map(ch => `
+        <button class="brief-chip" type="button" onclick="askFromWidget('${esc(ch.q).replace(/'/g, '&#39;')}')">
+          <span class="brief-chip-k">${esc(ch.k)}</span>
+          <span class="brief-chip-v">${esc(ch.v)}</span>
+        </button>`).join('')}
+    </div>
+    <div class="brief-ask">
+      <button class="btn btn-sm chat-voice-btn" id="dashVoiceBtn" type="button" title="语音直接问分身">🎤</button>
+      <input id="dashAskInput" type="text" placeholder="直接在这里向${esc(C.assistant.botName)}提问，例如：今天日程有什么安排？或：帮我回复陈强">
+      <button class="btn btn-primary btn-sm" id="dashAskBtn" type="button">问分身</button>
+    </div>`;
+
+  $('dashAskBtn')?.addEventListener('click', () => {
+    const val = ($('dashAskInput')?.value || '').trim();
+    if (!val) { goView('assistant'); return; }
+    $('dashAskInput').value = '';
+    askFromWidget(val);
+  });
+  $('dashAskInput')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') $('dashAskBtn')?.click();
+  });
+  $('dashVoiceBtn')?.addEventListener('click', () => toggleVoiceInput('dashAskInput', $('dashVoiceBtn'), true));
+}
+
+function getTrendSeries() {
+  const t = DATA.trend;
+  if (state.trendPeriod !== 'quarter') {
+    return { labels: t.months, revenue: t.revenue, profit: t.profit, unit: '亿' };
+  }
+  const labels = ['Q1', 'Q2', 'Q3', 'Q4'];
+  const revenue = [], profit = [];
+  for (let q = 0; q < 4; q++) {
+    const rSlice = t.revenue.slice(q * 3, q * 3 + 3);
+    const pSlice = t.profit.slice(q * 3, q * 3 + 3);
+    revenue.push(+rSlice.reduce((a, b) => a + b, 0).toFixed(2));
+    profit.push(+pSlice.reduce((a, b) => a + b, 0).toFixed(3));
+  }
+  return { labels, revenue, profit, unit: '亿' };
+}
+
+function setTrendPeriod(period) {
+  state.trendPeriod = period;
+  document.querySelectorAll('#trendPeriodSwitch .seg-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.period === period);
+  });
+  renderChart();
+}
+
 function renderChart() {
-  const W = 620, H = 210, padL = 38, padB = 26, padT = 12, padR = 8;
-  const rev = DATA.trend.revenue, prof = DATA.trend.profit;
-  const maxV = Math.max(1, Math.ceil(Math.max(...rev, ...prof) * 1.1));
-  const x = i => padL + i * (W - padL - padR) / (rev.length - 1);
+  const W = 620, H = 210, padL = 42, padB = 26, padT = 12, padR = 12;
+  const series = getTrendSeries();
+  const rev = series.revenue, prof = series.profit, labels = series.labels;
+  const maxV = Math.max(1, Math.ceil(Math.max(...rev, ...prof) * 1.12));
+  const denom = Math.max(1, rev.length - 1);
+  const x = i => padL + i * (W - padL - padR) / denom;
   const y = v => padT + (1 - v / maxV) * (H - padT - padB);
-  const pts = arr => arr.map((v,i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-  const gridVals = Array.from({length:5}, (_,i) => +(i * maxV / 4).toFixed(1));
+  const pts = arr => arr.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const gridVals = Array.from({ length: 5 }, (_, i) => +(i * maxV / 4).toFixed(1));
+  const hitW = (W - padL - padR) / rev.length;
+
   let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
   gridVals.forEach(g => {
     const gy = y(g);
-    svg += `<line x1="${padL}" y1="${gy}" x2="${W-padR}" y2="${gy}" stroke="#E3E6EB" stroke-width="1"/>`;
-    svg += `<text x="4" y="${gy+4}" font-size="10" fill="#98A2B3">${g}亿</text>`;
+    svg += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="var(--border)" stroke-width="1"/>`;
+    svg += `<text x="4" y="${gy + 4}" font-size="10" fill="var(--text-3)">${g}${series.unit}</text>`;
   });
-  svg += `<polyline class="chart-line" pathLength="1" points="${pts(rev)}" fill="none" stroke="#C0392B" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
-  svg += `<polyline class="chart-line lag" pathLength="1" points="${pts(prof)}" fill="none" stroke="#185FA5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
-  rev.forEach((v,i) => {
-    svg += `<circle class="chart-dot" style="animation-delay:${450 + i * 55}ms" cx="${x(i)}" cy="${y(v)}" r="3" fill="#fff" stroke="#C0392B" stroke-width="1.6"/>`;
+  svg += `<line id="chartGuideLine" x1="0" y1="${padT}" x2="0" y2="${H - padB}" stroke="var(--border-strong)" stroke-dasharray="3 3" stroke-width="1" style="display:none"/>`;
+  svg += `<polyline class="chart-line" pathLength="1" points="${pts(rev)}" fill="none" stroke="var(--up)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  svg += `<polyline class="chart-line lag" pathLength="1" points="${pts(prof)}" fill="none" stroke="var(--primary)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  rev.forEach((v, i) => {
+    svg += `<circle class="chart-dot" style="animation-delay:${360 + i * 45}ms" cx="${x(i)}" cy="${y(v)}" r="3.2" fill="var(--surface)" stroke="var(--up)" stroke-width="1.6"/>`;
+    svg += `<circle class="chart-dot" style="animation-delay:${420 + i * 45}ms" cx="${x(i)}" cy="${y(prof[i])}" r="2.8" fill="var(--surface)" stroke="var(--primary)" stroke-width="1.5"/>`;
   });
-  DATA.trend.months.forEach((m,i) => {
-    if (i % 2 === 0) svg += `<text x="${x(i)}" y="${H-6}" font-size="10" fill="#98A2B3" text-anchor="middle">${m}</text>`;
+  labels.forEach((m, i) => {
+    if (labels.length <= 6 || i % 2 === 0) {
+      svg += `<text x="${x(i)}" y="${H - 6}" font-size="10" fill="var(--text-3)" text-anchor="middle">${esc(m)}</text>`;
+    }
   });
-  svg += `<circle cx="${x(rev.length-1)}" cy="${y(rev[rev.length-1])}" r="5" fill="#C0392B"/>`;
+  svg += `<circle cx="${x(rev.length - 1)}" cy="${y(rev[rev.length - 1])}" r="5" fill="var(--up)"/>`;
+  rev.forEach((_, i) => {
+    const hx = Math.max(padL, x(i) - hitW / 2);
+    svg += `<rect class="chart-hit" data-idx="${i}" x="${hx.toFixed(1)}" y="${padT}" width="${hitW.toFixed(1)}" height="${H - padT - padB}" fill="transparent" style="cursor:crosshair"/>`;
+  });
   svg += `</svg>`;
   $('trendChart').innerHTML = svg;
+
+  const tip = $('chartTooltip');
+  const guide = $('chartGuideLine');
+  const stage = $('trendChart').closest('.chart-stage');
+  $('trendChart').querySelectorAll('.chart-hit').forEach(rect => {
+    rect.addEventListener('mouseenter', () => {
+      const idx = +rect.dataset.idx;
+      const rVal = rev[idx], pVal = prof[idx];
+      const margin = rVal > 0 ? ((pVal / rVal) * 100).toFixed(1) : '0.0';
+      if (guide) {
+        const gx = x(idx).toFixed(1);
+        guide.setAttribute('x1', gx);
+        guide.setAttribute('x2', gx);
+        guide.style.display = '';
+      }
+      if (tip && stage) {
+        tip.innerHTML = `<div class="ct-title">${esc(labels[idx])} 经营数据</div>
+          <div class="ct-row"><span>营业收入</span><b>${rVal}${series.unit}</b></div>
+          <div class="ct-row"><span>净利润</span><b>${pVal}${series.unit}</b></div>
+          <div class="ct-row"><span>净利率</span><b>${margin}%</b></div>`;
+        const pct = x(idx) / W;
+        const left = pct > 0.68 ? (pct * stage.clientWidth - 150) : (pct * stage.clientWidth + 12);
+        tip.style.left = Math.max(8, left) + 'px';
+        tip.style.top = '14px';
+        tip.classList.add('show');
+      }
+    });
+  });
+  $('trendChart').addEventListener('mouseleave', () => {
+    if (tip) tip.classList.remove('show');
+    if (guide) guide.style.display = 'none';
+  });
 }
 
 function renderProgress() {
-  $('progressBox').innerHTML = DATA.regions.map(r => `
-    <div class="progress-row">
-      <div class="progress-label"><span>${r.name}</span><span style="font-weight:500">${r.value}%</span></div>
+  $('progressBox').innerHTML = DATA.regions.map(r => {
+    const q = `分析一下${r.name}当前达成率（${r.value}%）的表现、差距原因和建议动作`;
+    return `
+    <div class="progress-row clickable" onclick="askFromWidget('${esc(q).replace(/'/g, '&#39;')}')">
+      <div class="progress-label"><span>${esc(r.name)}<span class="progress-hint">AI 解读</span></span><span style="font-weight:500">${r.value}%</span></div>
       <div class="progress-track"><div class="progress-fill" style="width:0%;background:${r.color}" data-w="${r.value}"></div></div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
   setTimeout(() => {
     $('progressBox').querySelectorAll('.progress-fill').forEach((el, i) => {
       setTimeout(() => { el.style.width = el.dataset.w + '%'; }, i * 90);
@@ -521,6 +658,7 @@ function renderKB() {
   const clearBtn = $('kbClearUploadsBtn');
   if (clearBtn) clearBtn.style.display = state.uploadedDocs.length ? '' : 'none';
   renderDocs();
+  renderLiveStatus();
 }
 
 function setKBFilter(c) { state.kbFilter = c; renderKB(); }
@@ -736,6 +874,7 @@ function draftReplyForMessage(idx) {
 
 function renderPending() {
   const el = $('pendingDrafts');
+  renderLiveStatus();
   if (!state.drafts.length) {
     el.innerHTML = `<div class="empty-hint">暂无待确认草稿<br><span style="font-size:11px">在数字分身中提出涉及对外动作的请求后会生成草稿</span></div>`;
     return;
@@ -897,7 +1036,7 @@ function renderAudit() {
     </div>`).join('');
 }
 
-/* ============ 品牌白标应用 ============ */
+/* ============ 品牌白标应用 / 实时状态 / 主题 / 行业切换 / 语音 ============ */
 function applyBrand() {
   const b = C.brand;
   document.title = `${b.company} · ${b.workbench}（演示）`;
@@ -908,25 +1047,166 @@ function applyBrand() {
   $('pageMeta').textContent = `${b.date} · 数据更新于 ${b.syncTime}`;
   $('greeting').textContent = b.greeting;
   $('dashboardDesc').textContent = b.dashboardDesc;
-  document.querySelector('.avatar').textContent = b.bossShort;
+  const av = $('bossAvatar') || document.querySelector('.avatar');
+  if (av) av.textContent = b.bossShort;
   $('botHeadTitle').textContent = `分身 · ${C.assistant.botName}`;
   $('botHeadSub').textContent = C.assistant.botHeadSub;
 }
 
+function renderLiveStatus() {
+  const pill = $('liveStatusPill');
+  if (!pill) return;
+  const pCount = state.drafts.length;
+  const uCount = state.uploadedDocs.length;
+  pill.textContent = `待拍板 ${pCount} · 真实文件 ${uCount}`;
+  pill.classList.toggle('has-pending', pCount > 0);
+}
+
+function initTheme() {
+  let saved = 'light';
+  try { saved = localStorage.getItem('boss_workbench_theme') || 'light'; } catch (e) {}
+  applyTheme(saved, false);
+}
+
+function applyTheme(theme, rerenderChart) {
+  const isDark = theme === 'dark';
+  document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+  try { localStorage.setItem('boss_workbench_theme', isDark ? 'dark' : 'light'); } catch (e) {}
+  const btn = $('themeToggleBtn');
+  if (btn) btn.textContent = isDark ? '☀️ 浅色标准' : '🌙 暗夜投影';
+  if (rerenderChart) renderChart();
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  applyTheme(cur === 'dark' ? 'light' : 'dark', true);
+}
+
+function switchPreset(key) {
+  const nextCfg = key === 'retail' ? window.PRESET_RETAIL : window.PRESET_DEFAULT;
+  if (!nextCfg) { toast('未找到目标行业配置模板'); return; }
+  state.presetKey = key;
+  C = window.CONFIG = nextCfg;
+  syncDataFromConfig();
+  state.drafts = [];
+  state.msgReplies = {};
+  state.chatCount = 0;
+  state.kbFilter = '全部';
+  state.kbQuery = '';
+  if ($('kbSearch')) $('kbSearch').value = '';
+
+  document.querySelectorAll('#industrySwitch .seg-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.preset === key);
+  });
+
+  applyBrand();
+  renderMorningBrief();
+  renderKPIs();
+  renderChart();
+  renderProgress();
+  renderActionCards();
+  renderSession();
+  renderKB();
+  renderChatFilesBar();
+  renderStream();
+  renderPending();
+  renderSources();
+  renderConnectors();
+
+  $('quickQs').innerHTML = DATA.quickQs.map((q, i) => `<button onclick="quickAsk(DATA.quickQs[${i}])">${esc(q)}</button>`).join('');
+  $('chatBody').innerHTML = `
+    <div class="msg bot">
+      <div class="msg-av">AI</div>
+      <div class="msg-content">
+        <div class="bubble">${esc(C.assistant.welcome)}</div>
+        <div class="msg-time">${now()}</div>
+      </div>
+    </div>`;
+  const activeNav = document.querySelector('.nav-item.active');
+  if (activeNav) {
+    const v = activeNav.dataset.view;
+    if (viewTitles[v]) {
+      $('pageTitle').textContent = viewTitles[v][0];
+      $('pageMeta').textContent = viewTitles[v][1];
+    }
+  }
+  addAudit('切换行业模板', `${C.brand.company}（零代码配置化切换）`);
+  toast(`已切换至「${C.brand.company}」行业模板（代码一行未改）`);
+}
+
+let activeRecognition = null;
+function toggleVoiceInput(inputId, btnEl, autoSubmit) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    toast('当前浏览器不支持原生语音识别，请使用最新版 Chrome / Edge 或直接打字提问');
+    return;
+  }
+  if (activeRecognition) {
+    try { activeRecognition.stop(); } catch (e) {}
+    activeRecognition = null;
+    document.querySelectorAll('.chat-voice-btn').forEach(b => b.classList.remove('recording'));
+    return;
+  }
+  const rec = new SR();
+  rec.lang = 'zh-CN';
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  activeRecognition = rec;
+  if (btnEl) btnEl.classList.add('recording');
+  toast('请开始说话，说完自动识别…');
+
+  let finalTranscript = '';
+  rec.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const text = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalTranscript += text;
+      else interim += text;
+    }
+    const input = $(inputId);
+    if (input) input.value = (finalTranscript || interim).trim();
+  };
+  rec.onerror = (event) => {
+    toast('语音识别提示：' + (event.error === 'not-allowed' ? '请允许麦克风权限' : event.error));
+  };
+  rec.onend = () => {
+    activeRecognition = null;
+    if (btnEl) btnEl.classList.remove('recording');
+    const input = $(inputId);
+    const txt = (input && input.value || '').trim();
+    if (autoSubmit && txt) {
+      if (inputId === 'dashAskInput') $('dashAskBtn')?.click();
+      else botMessage(txt);
+    }
+  };
+  try {
+    rec.start();
+  } catch (e) {
+    activeRecognition = null;
+    if (btnEl) btnEl.classList.remove('recording');
+    toast('无法启动语音识别：' + (e.message || ''));
+  }
+}
+
 /* ============ 全局命令面板（Ctrl/⌘ + K） ============ */
-const cmdkCommands = [
-  { group: '导航', label: '总览驾驶舱', hint: '一屏看清经营', icon: '#i-grid', run: () => goView('dashboard') },
-  { group: '导航', label: '数字分身', hint: '自然语言提问', icon: '#i-bot', run: () => goView('assistant') },
-  { group: '导航', label: '本地知识库', hint: '检索文档与来源', icon: '#i-book', run: () => goView('knowledge') },
-  { group: '导航', label: '消息中心', hint: '企微 / 微信消息流', icon: '#i-msg', run: () => goView('messages') },
-  { group: '导航', label: '数据接入', hint: '数据源与字段映射', icon: '#i-database', run: () => goView('sources') },
-  { group: '导航', label: '业务连接器', hint: '系统与渠道接入', icon: '#i-plug', run: () => goView('connectors') },
-  { group: '导航', label: '审计留痕', hint: '全量操作记录', icon: '#i-shield', run: () => goView('audit') },
-  ...DATA.quickQs.map(q => ({ group: '快捷提问', label: q, hint: '向分身提问', icon: '#i-bot', run: () => { goView('assistant'); botMessage(q); } })),
-  { group: '操作', label: '上传真实文档 / 报表', hint: '支持 PDF / Word / Excel / CSV', icon: '#i-book', run: () => { goView('assistant'); triggerFileUpload(true); } },
-  { group: '操作', label: '打开本地知识库搜索', hint: '聚焦搜索框', icon: '#i-search', run: () => { goView('knowledge'); $('kbSearch').focus(); } },
-  { group: '操作', label: '查看待确认草稿', hint: '跳转消息中心', icon: '#i-check', run: () => goView('messages') }
-];
+function getCmdkCommands() {
+  return [
+    { group: '导航', label: '总览驾驶舱', hint: '一屏看清经营', icon: '#i-grid', run: () => goView('dashboard') },
+    { group: '导航', label: '数字分身', hint: '自然语言提问', icon: '#i-bot', run: () => goView('assistant') },
+    { group: '导航', label: '本地知识库', hint: '检索文档与来源', icon: '#i-book', run: () => goView('knowledge') },
+    { group: '导航', label: '消息中心', hint: '企微 / 微信消息流', icon: '#i-msg', run: () => goView('messages') },
+    { group: '导航', label: '数据接入', hint: '数据源与字段映射', icon: '#i-database', run: () => goView('sources') },
+    { group: '导航', label: '业务连接器', hint: '系统与渠道接入', icon: '#i-plug', run: () => goView('connectors') },
+    { group: '导航', label: '审计留痕', hint: '全量操作记录', icon: '#i-shield', run: () => goView('audit') },
+    ...DATA.quickQs.map(q => ({ group: '快捷提问', label: q, hint: '向分身提问', icon: '#i-bot', run: () => { goView('assistant'); botMessage(q); } })),
+    { group: '操作', label: '上传真实文档 / 报表', hint: '支持 PDF / Word / Excel / CSV', icon: '#i-book', run: () => { goView('assistant'); triggerFileUpload(true); } },
+    { group: '操作', label: '切换暗夜投影 / 浅色模式', hint: '高管会议室大屏模式', icon: '#i-grid', run: () => toggleTheme() },
+    { group: '操作', label: '切换行业：制造标品（卓越公司）', hint: '零代码切配置', icon: '#i-database', run: () => switchPreset('default') },
+    { group: '操作', label: '切换行业：连锁零售（悦生活）', hint: '零代码切配置', icon: '#i-database', run: () => switchPreset('retail') },
+    { group: '操作', label: '打开本地知识库搜索', hint: '聚焦搜索框', icon: '#i-search', run: () => { goView('knowledge'); $('kbSearch').focus(); } },
+    { group: '操作', label: '查看待确认草稿', hint: '跳转消息中心', icon: '#i-check', run: () => goView('messages') }
+  ];
+}
 let cmdkIndex = 0;
 let cmdkFiltered = [];
 
@@ -944,7 +1224,7 @@ function openCmdk() {
 function closeCmdk() { $('cmdkOverlay').classList.remove('open'); }
 function renderCmdk() {
   const q = $('cmdkInput').value.trim().toLowerCase();
-  cmdkFiltered = cmdkCommands.filter(c => !q || (c.label + c.hint + c.group).toLowerCase().includes(q));
+  cmdkFiltered = getCmdkCommands().filter(c => !q || (c.label + c.hint + c.group).toLowerCase().includes(q));
   const list = $('cmdkList');
   if (!cmdkFiltered.length) {
     list.innerHTML = `<div class="cmdk-empty">没有匹配的命令</div>`;
@@ -973,26 +1253,14 @@ function runCmd(i) {
   setTimeout(c.run, 60);
 }
 
-/* ============ 协作者在线状态轮播 ============ */
-function initPresence() {
-  const states = [
-    `<span class="presence-live"><i></i>2 人在线</span><br><b>李伟</b> 正在查看驾驶舱`,
-    `<span class="presence-live"><i></i>2 人在线</span><br><b>王芳</b> 正在检索知识库`,
-    `<span class="presence-live"><i></i>2 人在线</span><br><b>李伟</b> 正在审批合同`
-  ];
-  let i = 0;
-  setInterval(() => {
-    i = (i + 1) % states.length;
-    $('presenceText').innerHTML = states[i];
-  }, 4000);
-}
-
 /* ============ 初始化 ============ */
 function init() {
+  initTheme();
   if (window.KnowledgeEngine) {
     state.uploadedDocs = KnowledgeEngine.loadUploadedDocs();
   }
   applyBrand();
+  renderMorningBrief();
   renderKPIs();
   renderChart();
   renderProgress();
@@ -1002,6 +1270,7 @@ function init() {
   renderChatFilesBar();
   renderStream();
   renderPending();
+  renderLiveStatus();
   renderSources();
   renderConnectors();
   renderAudit();
@@ -1010,6 +1279,17 @@ function init() {
   $('sendBtn').addEventListener('click', () => botMessage($('chatInput').value));
   $('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') botMessage($('chatInput').value); });
   $('kbSearch').addEventListener('input', e => { state.kbQuery = e.target.value; renderDocs(); });
+  $('voiceBtn')?.addEventListener('click', () => toggleVoiceInput('chatInput', $('voiceBtn'), true));
+  $('themeToggleBtn')?.addEventListener('click', toggleTheme);
+  $('liveStatusPill')?.addEventListener('click', () => {
+    goView(state.drafts.length ? 'messages' : 'knowledge');
+  });
+  document.querySelectorAll('#industrySwitch .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchPreset(btn.dataset.preset));
+  });
+  document.querySelectorAll('#trendPeriodSwitch .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => setTrendPeriod(btn.dataset.period));
+  });
 
   // 上传交互（聊天区上传 + 知识库拖拽/选择 + 清空）
   $('chatUploadBtn')?.addEventListener('click', () => triggerFileUpload(true));
@@ -1056,7 +1336,6 @@ function init() {
       if (q) { goView('assistant'); botMessage(q); }
     }
   });
-  initPresence();
   initCloud();
 
   // 初始欢迎消息（来自配置）

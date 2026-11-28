@@ -72,16 +72,14 @@
       </div>
       <div class="topbar-right">
         <div class="searchbox" id="cmdTrigger" title="打开命令面板 (Ctrl/⌘ + K)"><svg width="15" height="15"><use href="#i-search"/></svg>搜索指标 / 文档 <span class="cmdk-kbd">Ctrl K</span></div>
-        <div class="presence" id="presence">
-          <div class="presence-avatars">
-            <div class="pa" style="background:var(--primary-bg);color:var(--primary-strong)">李</div>
-            <div class="pa" style="background:var(--purple-bg);color:var(--purple)">王</div>
-          </div>
-          <div class="presence-text" id="presenceText"><span class="presence-live"><i></i>2 人在线</span><br><b>李伟</b> 正在查看驾驶舱</div>
+        <div class="seg-switch" id="industrySwitch" title="零代码切换行业模板">
+          <button class="seg-btn active" type="button" data-preset="default">制造标品</button>
+          <button class="seg-btn" type="button" data-preset="retail">连锁零售</button>
         </div>
-        <div class="icon-btn"><svg width="17" height="17"><use href="#i-bell"/></svg><span class="notif-dot"></span></div>
+        <button class="live-pill" id="liveStatusPill" type="button" title="点击处理待拍板或查看知识库">待拍板 0 · 文件 0</button>
+        <button class="btn btn-sm theme-btn" id="themeToggleBtn" type="button" title="切换高管暗夜投影模式">🌙 暗夜投影</button>
         <span class="cloud-badge" id="cloudBadge" style="display:none">云端已连接</span>
-        <div class="avatar">总</div>
+        <div class="avatar" id="bossAvatar">总</div>
       </div>
     </header>
 
@@ -92,14 +90,24 @@
           <div class="page-title" id="greeting">早上好，张总</div>
           <div class="page-desc" id="dashboardDesc">今日 3 项待审批，2 条风险预警需要您关注。</div>
         </div>
+        <div class="card brief-card" id="morningBriefCard"></div>
         <div class="grid kpi-grid" id="kpiGrid"></div>
         <div class="grid mid-grid">
           <div class="card">
             <div class="chart-head">
               <div class="card-title">营收与利润趋势</div>
-              <div class="legend"><span><i style="background:var(--up)"></i>营收</span><span><i style="background:var(--primary)"></i>利润</span></div>
+              <div class="chart-controls">
+                <div class="seg-switch" id="trendPeriodSwitch">
+                  <button class="seg-btn active" type="button" data-period="month">按月</button>
+                  <button class="seg-btn" type="button" data-period="quarter">按季</button>
+                </div>
+                <div class="legend"><span><i style="background:var(--up)"></i>营收</span><span><i style="background:var(--primary)"></i>利润</span></div>
+              </div>
             </div>
-            <div class="chart-wrap" id="trendChart"></div>
+            <div class="chart-stage">
+              <div class="chart-wrap" id="trendChart"></div>
+              <div class="chart-tooltip" id="chartTooltip"></div>
+            </div>
           </div>
           <div class="card">
             <div class="card-title">目标达成率</div>
@@ -135,6 +143,7 @@
             <div class="quick-q" id="quickQs"></div>
             <div class="chat-input">
               <button class="btn chat-upload-btn" id="chatUploadBtn" type="button" title="上传 PDF / Word / Excel / CSV / TXT 现场问答">📎 传文件</button>
+              <button class="btn chat-voice-btn" id="voiceBtn" type="button" title="语音提问（支持中文实时转文字）">🎤</button>
               <input id="chatInput" type="text" placeholder="向分身提问（支持自由追问，或上传报表/合同现场问答）">
               <button class="btn btn-primary" id="sendBtn">发送</button>
             </div>
@@ -317,7 +326,10 @@
   </div>
 </div>
 
+<script src="config.retail.example.js"></script>
+<script>window.PRESET_RETAIL = window.CONFIG;</script>
 <script src="config.js"></script>
+<script>window.PRESET_DEFAULT = window.CONFIG;</script>
 <script src="knowledge-engine.js"></script>
 <script src="app.js"></script>
 </body>
