@@ -1,9 +1,15 @@
 """API 端到端验证：登录 → 指标 → 分身 → 草稿 → 确认 → 审计 → 租户隔离。
 
 用法（服务启动后）：python test_api.py [base_url]
+推荐用 python run_tests.py：自动起独立测试库 + 临时服务，不污染开发库。
 """
 import sys
 import httpx
+
+# 中文 Windows 控制台默认 GBK，打印 ¥ 等字符会抛 UnicodeEncodeError
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
 client = httpx.Client(base_url=BASE, timeout=10)

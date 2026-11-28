@@ -1,6 +1,9 @@
 """配置：开发默认 SQLite（零外部服务），生产切 PostgreSQL 只改 DATABASE_URL。"""
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# 代码默认值与 .env.example 中的占位值：启动时若仍是这些值会打印告警
+INSECURE_SECRET_KEYS = {"dev-secret-change-me-in-production", "change-this-in-production"}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

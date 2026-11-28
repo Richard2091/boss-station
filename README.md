@@ -1,27 +1,56 @@
 # 老板智能工作台（标品演示版）
 
-一套面向企业老板的 AI 辅助工作台演示原型。把「工作台 + 本地知识库 + 企微/微信消息 + 数字分身 + 智能回复」整合在一个界面里，用模拟数据跑通完整交互流程。
+一套面向企业老板的 AI 辅助工作台演示原型。把「工作台 + 本地知识库 + 企微/微信消息 + 数字分身 + 智能回复」整合在一个界面里，跑通完整交互流程。
 
-> 当前版本定位：**标品演示**。所有数据来自 `config.js`，无真实后端、无真实消息接入。
+> 当前版本定位：**标品演示**。由三部分组成：
+> - **前端**：纯静态单页，可脱离后端独立演示（数据来自 `config.js`）
+> - **后端 `backend/`**：FastAPI，鉴权 + 租户隔离 + 草稿/审计落库 + 微信只读实时读取 + Cole 主动过滤 + AI 晨报
+> - **MCP Server `mcp-server/`**：12 个工具，让 WorkBuddy 作为分身入口调用后端，与网页共享同一份数据
 
 ---
 
 ## 快速启动
 
-**方式一：直接打开（最简单）**
+**1. 仅前端（纯演示，零依赖）**
 
-双击 `index.html`，用浏览器打开即可。所有资源都是本地文件，无需安装任何依赖。
-
-**方式二：本地静态服务（推荐，体验一致）**
+双击 `index.html`，或起一个静态服务（更接近真实部署）：
 
 ```bash
-cd <项目目录>
 python -m http.server 8123
 ```
 
 浏览器访问 `http://localhost:8123`。
 
-> 两种方式功能完全一样。用静态服务更接近真实部署环境。
+**2. 启动后端（解锁落库、微信实时读取、主动过滤、晨报）**
+
+```bash
+cd backend
+python -m venv .venv
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python seed.py                  # 导入演示数据，创建 admin/admin123
+python seed.py retail           # 可选：第二个租户
+uvicorn app.main:app --reload --port 8000
+```
+
+前端固定连 `http://127.0.0.1:8000`。API 文档：`http://127.0.0.1:8000/docs`。详见 `backend/README.md`。
+
+**3. 接入 WorkBuddy（MCP）**
+
+```bash
+cd mcp-server
+npm install
+```
+
+把 `mcp-server/mcp-config.snippet.json` 合并进 WorkBuddy 的 MCP 配置（按本机改 node 路径与 server.js 路径）。详见 `WORKBUDDY_INTEGRATION.md`。
+
+**4. 运行测试**
+
+```bash
+cd backend
+python run_tests.py             # 独立临时测试库 + API 15 项 + MCP 12 工具，不污染开发库
+python run_tests.py --api-only  # 只跑 API
+```
 
 ---
 
@@ -47,18 +76,33 @@ python -m http.server 8123
 
 ```
 .
-├── index.html          # 页面结构与七个视图
-├── styles.css          # 样式、主题变量、响应式布局
-├── app.js              # 交互逻辑、渲染函数、确认流程
-├── config.js           # ★ 标品配置文件（换客户只改这里）
-├── cloud.js            # 云服务接入层（登录/草稿/审计/LLM）
-├── cloud-config.js     # ★ 云服务 publicConfig（换应用只改这里）
-├── README.md           # 本文件
-├── CONFIG.md           # 配置字段说明
-├── DEPLOY.md           # 部署说明
-├── DESIGN.md           # 系统设计文档
-├── WORKBUDDY_INTEGRATION.md  # WorkBuddy 接入方案
-└── CHANNEL_INTEGRATION.md    # 微信/企微真实接入路线图（后续落地用）
+├── index.html               # 页面结构与七个视图
+├── styles.css               # 样式、主题变量、响应式布局
+├── app.js                   # 交互逻辑、渲染函数、确认流程、本地后端联动
+├── knowledge-engine.js      # 本地文件解析（xlsx/docx/pdf）与检索溯源
+├── config.js                # ★ 标品配置文件（换客户只改这里）
+├── config.retail.example.js # 零售行业示例配置（行业秒切）
+├── cloud.js                 # 云服务接入层（登录/草稿/审计/LLM）
+├── cloud-config.js          # ★ 云服务 publicConfig（换应用只改这里）
+├── backend/                 # FastAPI 后端
+│   ├── app/routers/         #   auth / metrics / assistant / drafts / messages / audit / knowledge / brand / realtime
+│   ├── app/wechat_realtime/ #   微信 4.x 本地库只读解密与增量读取
+│   ├── app/proactive_triage.py  # Cole 主动过滤引擎
+│   ├── seed.py              #   种子数据（从 config.js 导入）
+│   ├── test_api.py          #   API 端到端测试
+│   └── run_tests.py         #   一键全链路测试（独立测试库）
+├── mcp-server/              # WorkBuddy MCP Server（12 工具）
+│   ├── server.js
+│   ├── api-client.js        #   后端 API 客户端（JWT 自动续登）
+│   └── test-client.js       #   MCP 端到端测试
+├── README.md                # 本文件
+├── CONFIG.md                # 配置字段说明
+├── DEPLOY.md                # 部署说明
+├── DESIGN.md                # 系统设计文档
+├── BACKEND_PLAN.md          # 后端分阶段方案
+├── DEMO_SCRIPT.md / WOW_FACTORS.md  # 演示脚本与亮点
+├── WORKBUDDY_INTEGRATION.md # WorkBuddy 接入方案
+└── CHANNEL_INTEGRATION.md   # 微信/企微真实接入路线图
 ```
 
 ---
@@ -79,7 +123,11 @@ python -m http.server 8123
 
 ## 技术栈
 
-纯前端静态单页应用：**HTML5 + CSS3 + Vanilla JavaScript (ES6+)**，图标内联 SVG，图表手写 SVG，无框架、无构建。后端能力由 **WorkBuddy 云服务**（CDN SDK）提供：手机号验证码登录、草稿/审计云端持久化（按用户隔离）、免密钥 LLM 分身问答。未登录时保持纯演示态（内存数据 + 规则问答），打开即用。详细见 `DESIGN.md`。
+- **前端**：纯静态单页应用，**HTML5 + CSS3 + Vanilla JavaScript (ES6+)**，图标内联 SVG，图表手写 SVG，无框架、无构建；本地文件解析用 CDN 引入的 SheetJS / mammoth / pdf.js
+- **本地后端**：FastAPI + SQLAlchemy + Pydantic，开发用 SQLite，生产可切 PostgreSQL；JWT + bcrypt
+- **MCP Server**：Node.js + `@modelcontextprotocol/sdk`，通过 HTTP 调本地后端
+
+云端能力由 **WorkBuddy 云服务**（CDN SDK）提供：手机号验证码登录、草稿/审计云端持久化（按用户隔离）、免密钥 LLM 分身问答。未登录时保持纯演示态（内存数据 + 规则问答），打开即用。详细见 `DESIGN.md`。
 
 ---
 
@@ -108,6 +156,7 @@ python -m http.server 8123
 ## 当前限制
 
 - 业务指标数据仍为模拟；「数据接入」「业务连接器」页面展示的是配置元信息与演示交互（测试连接/手动同步），真实连接需按 `DESIGN.md` 阶段二/三在后端实现适配器与渠道凭证
-- 消息是静态数组，未接企微/微信 API
-- 登录后才有账号体系；未登录为纯演示态，数据不落库
+- 微信接入为**只读**：后端读取本机微信 4.x 数据库（需自行提供密钥或已解密目录），不会代发消息；企微 API 尚未接入；未启动后端时消息为 `config.js` 中的静态数组
+- 分身问答在本地后端为规则匹配（`assistant_engine`），LLM 问答需登录云服务
+- 本地后端默认 `SECRET_KEY` 与演示账号 `admin/admin123` 仅限本机演示，启动时会打印告警；部署前务必在 `backend/.env` 中修改
 - LLM 模型与用量以 WorkBuddy 控制台为准（SDK 不暴露积分/配额）

@@ -1,7 +1,8 @@
 /**
  * MCP Server 验证脚本（通过 stdio 模拟 WorkBuddy 调用全功能 12 工具）
  * 运行：node test-client.js
- * 前置：后端已启动（http://127.0.0.1:8000/health 返回 ok）
+ * 前置：后端已启动（默认 http://127.0.0.1:8000/health 返回 ok）
+ * 换端口：设置 WORKBENCH_API_BASE，例如 WORKBENCH_API_BASE=http://127.0.0.1:8765
  */
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
@@ -9,9 +10,11 @@ const assert = require('assert');
 const path = require('path');
 
 async function main() {
+  // SDK 默认只把 PATH 等少数安全变量传给子进程，WORKBENCH_* 需显式透传
   const transport = new StdioClientTransport({
-    command: 'node',
-    args: [path.join(__dirname, 'server.js')]
+    command: process.execPath,
+    args: [path.join(__dirname, 'server.js')],
+    env: { ...process.env },
   });
   const client = new Client({ name: 'test-client', version: '1.0.0' });
   await client.connect(transport);

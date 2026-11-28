@@ -281,7 +281,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     return txt(`未知工具：${name}`);
   } catch (err) {
-    return txt(`执行出错：${err.message}\n请确认后端服务已启动（http://127.0.0.1:8000/health）。`);
+    return txt(`执行出错：${err.message}\n请确认后端服务已启动（${api.API_BASE}/health）。`);
   }
 });
 
