@@ -29,7 +29,7 @@ for arg in "$@"; do
         purgedata) PURGE=1 ;;
         yes|y) YES=1 ;;
         help|h) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "不认识的参数：$arg（可用 --purge-data、--yes）" >&2; exit 2 ;;
+        *) echo "不认识的参数：${arg}（可用 --purge-data、--yes）" >&2; exit 2 ;;
     esac
 done
 
@@ -42,7 +42,7 @@ ok() { echo "${C_GREEN}  OK  $1${C_RESET}"; }
 note() { echo "${C_YELLOW}  !   $1${C_RESET}"; }
 
 echo
-echo "${C_CYAN}  卸载 $APP_NAME：$REPO${C_RESET}"
+echo "${C_CYAN}  卸载 ${APP_NAME}：$REPO${C_RESET}"
 echo
 
 # 1. 停止后台服务（launchd 和直接启动的都停）

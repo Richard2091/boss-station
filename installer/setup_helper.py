@@ -111,10 +111,11 @@ def cmd_env(a: argparse.Namespace) -> int:
         env_set(lines, "WECHAT_DB_KEY", "")
 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    shown = f"backend{os.sep}.env"  # Windows 显示 backend\.env，Mac 显示 backend/.env
     if changed:
-        say(f"{'更新' if existed else '创建'} backend\\.env：{'、'.join(changed)}")
+        say(f"{'更新' if existed else '创建'} {shown}：{'、'.join(changed)}")
     else:
-        say("backend\\.env 已是最新（保留原有密钥和设置）")
+        say(f"{shown} 已是最新（保留原有密钥和设置）")
     return 0
 
 

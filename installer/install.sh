@@ -79,7 +79,7 @@ run_checked() {  # run_checked "做什么" 命令 参数...
     local what="$1"; shift
     "$@"
     local code=$?
-    [ $code -eq 0 ] || die "$what 失败（退出码 $code），上面有具体原因"
+    [ $code -eq 0 ] || die "$what 失败（退出码 ${code}），上面有具体原因"
 }
 
 usage() {
@@ -134,7 +134,7 @@ parse_args() {
             nobrowser) NO_BROWSER=1 ;;
             yes|y) YES=1 ;;
             help|h) usage; exit 0 ;;
-            *) echo "不认识的参数：$raw（--help 看全部参数）" >&2; return 2 ;;
+            *) echo "不认识的参数：${raw}（--help 看全部参数）" >&2; return 2 ;;
         esac
     done
     case "$PRESET" in ''|chairman|default|retail) ;; *) echo "--preset 只能是 chairman / default / retail" >&2; return 2 ;; esac
@@ -483,7 +483,7 @@ main() {
         die '需要 Python 3.10-3.13：到 https://www.python.org/downloads/macos/ 下载 3.12 的 macOS 安装包，装好后重新双击安装'
     fi
     py_ver="${py_info%%|*}"; py_exe="${py_info#*|}"
-    ok "Python $py_ver：$py_exe"
+    ok "Python ${py_ver}：$py_exe"
 
     find_node
     if [ -z "$NODE_SRC" ] && command -v brew >/dev/null 2>&1; then
@@ -505,9 +505,9 @@ main() {
         if [ "$(node_version "$NODE_EXE" 2>/dev/null)" != "$NODE_VERSION" ] || ! cmp -s "$NODE_SRC" "$NODE_EXE"; then
             cp -f "$NODE_SRC" "$NODE_EXE" && chmod +x "$NODE_EXE" || die "复制 WorkBuddy 自带的 Node 失败"
         fi
-        ok "Node.js $NODE_VERSION（WorkBuddy 自带，已复制到 runtime/node）"
+        ok "Node.js ${NODE_VERSION}（WorkBuddy 自带，已复制到 runtime/node）"
     else
-        ok "Node.js $NODE_VERSION：$NODE_EXE"
+        ok "Node.js ${NODE_VERSION}：$NODE_EXE"
     fi
 
     # 重新安装时先停掉旧的后台服务（否则跑的还是旧代码）
@@ -538,7 +538,7 @@ main() {
             (cd "$MCP_DIR" && PATH="$(dirname "$NODE_SRC"):$PATH" "$NPM_EXE" install --omit=dev --no-audit --no-fund)
         fi
         npm_code=$?
-        [ $npm_code -eq 0 ] || die "安装连接器依赖（npm）失败（退出码 $npm_code）"
+        [ $npm_code -eq 0 ] || die "安装连接器依赖（npm）失败（退出码 ${npm_code}）"
     fi
     ok '连接器依赖已就绪（mcp-server/node_modules）'
 
@@ -656,7 +656,7 @@ main() {
         note '按参数跳过桌面图标'
     elif write_launcher_app; then
         desktop_done=1
-        ok "桌面图标：$APP_NAME（可以拖到程序坞）"
+        ok "桌面图标：${APP_NAME}（可以拖到程序坞）"
     else
         note "桌面图标没建好（终端没有访问「桌面」的权限时会这样），可以直接用浏览器打开工作台地址"
     fi
@@ -683,7 +683,7 @@ main() {
     echo "${C_GREEN}  ==============================================${C_RESET}"
     echo "${C_GREEN}    安装完成${C_RESET}"
     echo "${C_GREEN}  ==============================================${C_RESET}"
-    if [ $desktop_done = 1 ]; then echo "  工作台地址：$url（桌面图标「$APP_NAME」）"; else echo "  工作台地址：$url"; fi
+    if [ $desktop_done = 1 ]; then echo "  工作台地址：${url}（桌面图标「${APP_NAME}」）"; else echo "  工作台地址：$url"; fi
     echo '  管理员账号：admin，密码在 backend/.env 的 ADMIN_PASSWORD（本机打开会自动登录，一般用不到）'
     if [ $wb_done = 1 ]; then
         echo

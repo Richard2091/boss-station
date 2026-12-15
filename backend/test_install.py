@@ -299,8 +299,14 @@ def kv(out: str) -> dict:
 def test_mac_scripts(tmp: Path):
     import plistlib
 
+    # macOS 自带 bash 3.2 会把中文首字节当成变量名的一部分："$x：" 里的 $x 会变成空，必须写成 "${x}："
+    bare_var = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7f])")
     for rel in MAC_SCRIPTS:
-        check(f"{rel}：LF 换行（CRLF 会让 bash 报错）", b"\r" not in (REPO / rel).read_bytes())
+        data = (REPO / rel).read_bytes()
+        check(f"{rel}：LF 换行（CRLF 会让 bash 报错）", b"\r" not in data)
+        bad = [f"{i}: {line.strip()[:60]}" for i, line in enumerate(data.decode("utf-8").splitlines(), 1)
+               if bare_var.search(line)]
+        check(f"{rel}：变量后紧跟中文时用 ${{x}}（兼容 macOS bash 3.2）", not bad, bad[:3])
     r = subprocess.run(["git", "-c", "core.quotepath=false", "ls-files", "-s", "--", *MAC_SCRIPTS], cwd=REPO,
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode == 0 and r.stdout.strip():
