@@ -23,8 +23,6 @@ jobs:
   install:
     runs-on: macos-latest
     timeout-minutes: 30
-    env:
-      WORKBUDDY_CONFIG_DIR: ${{ runner.temp }}/fake-workbuddy
     steps:
       - uses: actions/checkout@v4
 
@@ -38,6 +36,9 @@ jobs:
 
       - name: 准备假的 WorkBuddy 目录
         run: |
+          # job 级 env 里不能用 runner 上下文，改为在这里写进 GITHUB_ENV，后面各步都能用
+          WORKBUDDY_CONFIG_DIR="$RUNNER_TEMP/fake-workbuddy"
+          echo "WORKBUDDY_CONFIG_DIR=$WORKBUDDY_CONFIG_DIR" >> "$GITHUB_ENV"
           mkdir -p "$WORKBUDDY_CONFIG_DIR"
           echo '{"mcpServers":{"other-connector":{"command":"echo"}}}' > "$WORKBUDDY_CONFIG_DIR/mcp.json"
 
