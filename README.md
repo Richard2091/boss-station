@@ -7,11 +7,11 @@
 > - **MCP Server `mcp-server/`**：16 个工具，让 WorkBuddy 调用本机后端（本机免密会话，配置里不存密码）
 > - **后端 `backend/`**：FastAPI，鉴权 + 租户隔离 + 草稿/审计落库 + 微信 4.x 只读读取（实时 + 随时查 + Hook）+ Cole 主动过滤 + 晨报；一键安装后同源提供工作台页面
 > - **工作台页面**：纯静态单页，驾驶舱 + AI 实时中枢，只读浏览；也可脱离后端独立演示（数据来自 `config.js`）
-> - **一键安装 `installer/`**：双击 `安装老板工作台.bat`，装好后端、接入 WorkBuddy、建桌面图标和开机自启
+> - **一键安装 `installer/`**：Windows 双击 `安装老板工作台.bat`，Mac 双击 `安装老板工作台.command`；装好后端、接入 WorkBuddy、建桌面图标和开机自启
 
 ## 给老板装
 
-双击 **`安装老板工作台.bat`**，按提示走即可。详见 [`INSTALL.md`](INSTALL.md)。装完在 WorkBuddy 里信任连接器、找到专家「董事长办公室」，试一句「今天有什么需要我拍板的？」。
+Windows 双击 **`安装老板工作台.bat`**，Mac 双击 **`安装老板工作台.command`**，按提示走即可。详见 [`INSTALL.md`](INSTALL.md)（Mac 见第 9 节）。装完在 WorkBuddy 里信任连接器、找到专家「董事长办公室」，试一句「今天有什么需要我拍板的？」。
 
 ---
 
@@ -83,9 +83,10 @@ python run_tests.py --api-only  # 只跑 API
 
 ```
 .
-├── 安装老板工作台.bat / 卸载老板工作台.bat  # ★ 一键安装 / 卸载（调用 installer/）
+├── 安装老板工作台.bat / 卸载老板工作台.bat  # ★ Windows 一键安装 / 卸载（调用 installer/）
+├── 安装老板工作台.command / 卸载老板工作台.command  # ★ Mac 一键安装 / 卸载
 ├── INSTALL.md               # 安装指南（给装机的人看）
-├── installer/               # install.ps1 / uninstall.ps1 / setup_helper.py / boss.ico
+├── installer/               # install.ps1 / uninstall.ps1（Windows）、install.sh / uninstall.sh（Mac）、setup_helper.py、boss.ico
 ├── workbuddy/               # ★ WorkBuddy 套件：专家团、技能、项目指令、定时任务、连接器、云应用（见 workbuddy/README.md）
 ├── index.html               # 页面结构与六个视图
 ├── styles.css               # 样式、主题变量、响应式布局

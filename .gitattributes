@@ -6,3 +6,6 @@ workbuddy/** text eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+# macOS 脚本必须是 LF，否则 bash 会把 \r 当成命令的一部分
+*.sh text eol=lf
+*.command text eol=lf

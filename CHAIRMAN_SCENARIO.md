@@ -126,15 +126,15 @@
 
 ## 8. 部署：与"买 Mac mini 当 AI 主机"的冲突
 
-对话建议额外买一台 Mac mini 做 7×24 小时的 AI 主机。和 boss-station 现有实现有两处冲突：
+对话建议额外买一台 Mac mini 做 7×24 小时的 AI 主机。工作台本身已有 Mac 一键安装（`安装老板工作台.command`，见 `INSTALL.md` 第 9 节），但微信读取还有两点要注意：
 
-1. **微信只读读取只支持 Windows。** `backend/app/wechat_realtime/db_detector.py` 通过 Windows 注册表和 `Documents\WeChat Files` 等路径找微信数据，Mac 上没有适配，也没有测试过。
+1. **Mac 上的微信读取是实验性的。** `backend/app/wechat_realtime/db_detector.py` 已能找到 Mac 版微信 4.x 的数据目录（`~/Library/Containers/com.tencent.xinWeChat/.../xwechat_files`），数据库格式应与 Windows 4.x 相同，但还没在真机上验证；后台服务读它可能还要给 Python 开「完全磁盘访问权限」。Windows 上是验证过的。
 2. **读取的是"这台电脑上登录的微信"。** 电脑端微信同一时间只能登录一台，所以老板的微信必须常驻登录在主机上。
 
 简单的做法：
 
 - **要用「消息把关」**：主机选一台 Windows 小主机，老板的电脑端微信常驻在上面；双击 `安装老板工作台.bat` 把后端、MCP、WorkBuddy 套件都装在这台。老板平时只用手机上的 WorkBuddy。
-- **坚持用 Mac mini**：第一阶段「消息把关」改用企微 + 人工转发，macOS 版微信适配排到后面。
+- **坚持用 Mac mini**：双击 `安装老板工作台.command` 装工作台和 WorkBuddy 套件；「消息把关」先在 Mac 上试读微信，读不通就第一阶段改用企微 + 人工转发。
 
 ---
 

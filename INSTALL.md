@@ -3,6 +3,7 @@
 给老板的电脑装一次，之后老板只用 WorkBuddy；工作台网页用来看总览（桌面图标一点就开）。
 
 - 系统：Windows 10 / 11，**不需要管理员权限**，装在当前用户下
+- **Mac（macOS 12 以上）**：双击 `安装老板工作台.command`，见 [第 9 节](#9-mac-版)；下面 1～8 节以 Windows 为例，流程相同
 - 时间：第一次 5～10 分钟（要联网下载依赖），以后重装 1 分钟内
 - 重复安装是安全的：已有的数据、密钥、微信规则都会保留
 
@@ -44,7 +45,7 @@
 | 不出本机 | 聊天数据在本机解密、本机处理；工作台页面的隐私遮罩默认开启 |
 | 数据库密钥 | 需要本人提供（64 位十六进制）。本工具**不负责获取密钥**，也不内置任何取密钥的程序 |
 | 实时 + 随时查 | 开启后新消息秒级进入工作台和 WorkBuddy；同时可以随时按会话、关键词查历史 |
-| 只支持 Windows | 微信 4.x 电脑版。微信要常驻登录在这台电脑上 |
+| 支持范围 | 微信 4.x 电脑版，要常驻登录在这台电脑上。Windows 已验证；Mac 版为**实验性**（见第 9 节） |
 
 以后要开启或换账号：重新双击安装，在第 4 步回答 `y`。
 
@@ -105,3 +106,59 @@
 | `-Yes` | 全部用默认值、不提问（**不会**开启微信读取） |
 
 测试安装流程时可以设环境变量 `WORKBUDDY_CONFIG_DIR` 指向一个假的 WorkBuddy 目录，不碰真实配置。
+
+## 9. Mac 版
+
+流程和 Windows 一样（8 步、提问、默认值都相同），入口换成 `.command` 文件。
+
+### 装之前
+
+| 准备 | 说明 |
+|---|---|
+| 文件夹位置 | 放在**个人文件夹**下，例如 `~/老板工作台`（访达 → 前往 → 个人）。**不要**放在桌面、文稿、下载、iCloud 云盘或外接盘：这些位置受 macOS 隐私保护，登录后自动启动时会被拦住。放错了安装程序会提醒 |
+| Python 3.10～3.13 | 有 Homebrew 时安装程序会提示用 `brew install python@3.12` 自动装；没有就到 [python.org](https://www.python.org/downloads/macos/) 下载 3.12 的 macOS 安装包。系统自带的 `/usr/bin/python3`（3.9）不能用，安装程序会自动跳过它 |
+| Node.js 18+ | 通常不用管：用 WorkBuddy 自带的 Node（复制一份到 `runtime/node/`）；也认 Homebrew / nvm / nodejs.org 装的 |
+| WorkBuddy | 同 Windows。WorkBuddy 目录默认是 `~/.workbuddy` |
+
+### 安装
+
+1. 在访达里双击 **`安装老板工作台.command`**，会打开「终端」窗口按步骤进行。
+2. 第一次双击如果提示"无法验证开发者"或"已损坏"：**右键（或按住 Control 点按）→ 打开 → 打开**；或到「系统设置 → 隐私与安全性」最下面点「仍要打开」。安装程序不会替你关掉这项保护。
+3. 双击没反应、提示"没有权限"（文件从 Windows 拷过来时会丢掉可执行标记）：打开「终端」，输入 `bash `（bash 后面有个空格），把 `安装老板工作台.command` 拖进终端窗口，回车。
+4. 装完浏览器自动打开工作台，桌面多一个「老板工作台」（可以拖到程序坞）。
+
+### 和 Windows 的不同
+
+| 项目 | Mac 上 |
+|---|---|
+| 登录后自动启动 | launchd 用户服务 `~/Library/LaunchAgents/com.boss-station.workbench.plist`（不需要管理员，无窗口）。`--no-autostart` 时仍写这个文件，只是不随登录启动 |
+| 桌面图标 | `~/Desktop/老板工作台.app`：服务没启动就经 launchd 启动，就绪后打开网页 |
+| 日志 | `backend/logs/backend.log`；服务启动不了时再看 `backend/logs/launchd.log` |
+| 微信只读读取 | **实验性**：Mac 版微信 4.x 的数据在 `~/Library/Containers/com.tencent.xinWeChat/Data/Documents/xwechat_files/<wxid>/db_storage`，格式应与 Windows 4.x 相同，但还没在真机上验证。同样需要本人同意、本人提供密钥 |
+| 完全磁盘访问权限 | 微信数据在其他 App 的沙盒里，后台服务读它可能要在「系统设置 → 隐私与安全性 → 完全磁盘访问权限」里添加后台服务用的 Python（安装程序会打印具体路径并可帮你打开设置页）。**代价**：这个权限给的是整个 Python 程序，用它运行的其他脚本也能读全盘；不开微信读取就不需要 |
+
+### 参数
+
+在终端里运行 `bash 安装老板工作台.command --参数`（或 `bash installer/install.sh --参数`）：
+
+| 参数 | 作用 |
+|---|---|
+| `--preset chairman\|default\|retail` | 行业模板，不问 |
+| `--port 8010` | 端口（默认 8000） |
+| `--python /path/to/python3.12` | 指定 Python |
+| `--wechat-db <目录>` | 直接指定微信 `db_storage` 目录（视为已获本人同意；随后提示输入密钥） |
+| `--pip-index-url` / `--npm-registry` | 下载镜像 |
+| `--no-workbuddy` | 不接入 WorkBuddy |
+| `--no-autostart` / `--no-desktop` | 登录不自启 / 不放桌面图标 |
+| `--no-start` / `--no-browser` | 装完不启动 / 不自动打开浏览器 |
+| `--yes` | 全部用默认值、不提问（**不会**开启微信读取） |
+
+Windows 版的写法（`-Port 8010`、`-NoAutostart`、`-Yes`）也认。
+
+### 卸载
+
+双击 **`卸载老板工作台.command`**：停止服务，删除 LaunchAgent 和桌面图标（只删本安装生成的），从 WorkBuddy 移除连接器 / 技能 / 专家；默认保留数据，问到"删除数据？"回答 `y` 才删。参数：`--yes`（不提问、保留数据）、`--purge-data`（连数据一起删）。
+
+### 没有 Mac 怎么验证
+
+仓库里的 GitHub Actions 工作流 `.github/workflows/macos-install.yml` 会在 macOS 上真实跑一遍：安装 → 检查服务 / launchd / 桌面图标 / WorkBuddy 接入 → 重复安装 → MCP 自测 → 全量测试 → 卸载（WorkBuddy 用临时目录代替）。`backend/test_install.py` 也会在 Windows 上用 Git Bash 检查脚本语法、生成的 plist 和卸载逻辑。

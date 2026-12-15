@@ -1,0 +1,107 @@
+# 在真实的 macOS 上跑一遍一键安装（没有 Mac 也能验证 install.sh / uninstall.sh）：
+# 首次安装 → 检查服务 / launchd / 桌面图标 / WorkBuddy 接入 → 重复安装 → MCP 自测 → 全量测试 → 卸载。
+# WorkBuddy 用临时目录代替（WORKBUDDY_CONFIG_DIR），不需要真装 WorkBuddy。
+name: macOS 一键安装
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "installer/**"
+      - "backend/**"
+      - "mcp-server/**"
+      - "workbuddy/**"
+      - "*.command"
+      - ".github/workflows/macos-install.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      WORKBUDDY_CONFIG_DIR: ${{ runner.temp }}/fake-workbuddy
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 准备假的 WorkBuddy 目录
+        run: |
+          mkdir -p "$WORKBUDDY_CONFIG_DIR"
+          echo '{"mcpServers":{"other-connector":{"command":"echo"}}}' > "$WORKBUDDY_CONFIG_DIR/mcp.json"
+
+      - name: 双击入口可执行、LF 换行
+        run: |
+          test -x "安装老板工作台.command" && test -x "卸载老板工作台.command"
+          test -x installer/install.sh && test -x installer/uninstall.sh
+          if grep -l $'\r' installer/*.sh *.command; then echo "上面这些文件是 CRLF 换行"; exit 1; fi
+
+      - name: 首次安装（不提问）
+        run: bash installer/install.sh --preset chairman --yes --no-browser
+
+      - name: 检查安装结果
+        run: |
+          set -x
+          curl -fsS --noproxy '*' http://127.0.0.1:8000/health
+          curl -fsS --noproxy '*' http://127.0.0.1:8000/ | grep -q '<html'
+          plutil -lint ~/Library/LaunchAgents/com.boss-station.workbench.plist
+          plutil -lint ~/Desktop/老板工作台.app/Contents/Info.plist
+          test -x ~/Desktop/老板工作台.app/Contents/MacOS/launcher
+          launchctl print "gui/$(id -u)/com.boss-station.workbench" | head -20 || echo "launchd 不可用，安装程序已改为直接后台启动"
+          python3 - <<'EOF'
+          import json, os
+          home = os.environ["WORKBUDDY_CONFIG_DIR"]
+          servers = json.load(open(f"{home}/mcp.json"))["mcpServers"]
+          assert set(servers) == {"other-connector", "boss-workbench"}, servers
+          print("boss-workbench:", servers["boss-workbench"]["command"], servers["boss-workbench"]["args"])
+          assert os.path.isdir(f"{home}/plugins/marketplaces/my-experts/plugins/chairman-office")
+          assert os.path.isdir(f"{home}/skills/boss-morning-brief")
+          EOF
+          grep -E '^(PORT|WECHAT_TENANT)=' backend/.env
+
+      - name: 重复安装（应保留配置、不重复备份）
+        run: |
+          cp backend/.env /tmp/env.before
+          bash installer/install.sh --yes --no-browser
+          diff /tmp/env.before backend/.env
+          curl -fsS --noproxy '*' http://127.0.0.1:8000/health
+
+      - name: 桌面图标启动器（服务已在运行时直接打开）
+        run: |
+          # open 在无显示器的 CI 上可能失败，只检查启动器本身能跑完
+          PATH="/usr/bin:/bin:/usr/sbin:/sbin" perl -e 'alarm 90; exec @ARGV' ~/Desktop/老板工作台.app/Contents/MacOS/launcher || true
+          curl -fsS --noproxy '*' http://127.0.0.1:8000/health
+
+      - name: MCP 自测（连已安装的服务）
+        working-directory: mcp-server
+        run: node test-client.js
+
+      - name: 全量测试
+        working-directory: backend
+        run: .venv/bin/python run_tests.py
+
+      - name: 卸载（保留数据）
+        run: |
+          bash installer/uninstall.sh --yes
+          test ! -e ~/Library/LaunchAgents/com.boss-station.workbench.plist
+          test ! -e ~/Desktop/老板工作台.app
+          test -f backend/.env
+          if curl -fsS --noproxy '*' --max-time 3 http://127.0.0.1:8000/health; then echo "卸载后服务还在运行"; exit 1; fi
+          python3 -c "import json,os;s=json.load(open(os.environ['WORKBUDDY_CONFIG_DIR']+'/mcp.json'))['mcpServers'];assert list(s)==['other-connector'],s"
+
+      - name: 失败时的日志
+        if: failure()
+        run: |
+          tail -n 100 backend/logs/backend.log || true
+          tail -n 50 backend/logs/launchd.log || true

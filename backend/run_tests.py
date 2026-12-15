@@ -64,6 +64,7 @@ def main() -> int:
         # 测试不读真微信、不碰本机 hook 配置
         "WECHAT_DB_STORAGE": "",
         "WECHAT_DB_KEY": "",
+        "WECHAT_TENANT": "default",  # 不受一键安装写进 backend/.env 的模板影响
         "WECHAT_HOOKS_FILE": str(tmpdir / "wechat_hooks.json"),
         "WECHAT_EVENTS_LOG": str(tmpdir / "wechat_hooks.jsonl"),
     }

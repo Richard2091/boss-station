@@ -2,7 +2,7 @@
 
 把前端演示的内存状态搬进真实后端：登录鉴权、租户隔离、审计、业务闭环全部落库。
 
-> 给老板装机请直接双击项目根目录的 `安装老板工作台.bat`（见 `../INSTALL.md`）：自动建 `.venv`、生成随机密钥和管理员密码、初始化数据库、用 `serve.py` 无窗口启动并开机自启。下面是开发用的手动步骤。
+> 给老板装机请直接双击项目根目录的 `安装老板工作台.bat`（Mac：`安装老板工作台.command`，见 `../INSTALL.md`）：自动建 `.venv`、生成随机密钥和管理员密码、初始化数据库、用 `serve.py` 无窗口启动并开机自启。下面是开发用的手动步骤。
 
 ## 快速开始（本地零依赖）
 
@@ -22,7 +22,7 @@ uvicorn app.main:app --reload --port 8000
 
 同源提供页面时只放行项目根目录下的顶层文件，且后缀限 html / js / css / 图片 / 字体：`backend/` 下的 `.env`、数据库、日志，以及 `.md` / `.py` / `.json` 一律 404。`/boss-env.js` 由后端动态返回，页面据此直连当前地址并隐藏模板切换。
 
-一键安装后的启动器：`pythonw serve.py`（后台，已在运行就不重复启动）/ `pythonw serve.py --open`（再打开页面）。端口取 `.env` 的 `PORT`，只监听 `127.0.0.1`；日志 `logs/backend.log`，进程号 `logs/backend.pid`。
+一键安装后的启动器：`pythonw serve.py`（后台，已在运行就不重复启动）/ `pythonw serve.py --open`（再打开页面）；Mac 上由 launchd（`~/Library/LaunchAgents/com.boss-station.workbench.plist`）运行 `.venv/bin/python serve.py`。端口取 `.env` 的 `PORT`，只监听 `127.0.0.1`；日志 `logs/backend.log`，进程号 `logs/backend.pid`。
 
 ## 测试
 
@@ -33,7 +33,7 @@ python test_api.py [base_url]   # 对已启动的服务直接跑（会写入该�
 ```
 
 `run_tests.py` 会自动导入 default + retail 两个租户，结束后删除测试库，不会改动开发库 `boss_workbench.db`。
-`test_install.py` 在临时目录里验证 seed 的 `ADMIN_PASSWORD` 和 `../installer/setup_helper.py`（`.env`、默认 Hook、WorkBuddy 接入与移除），不碰本机 `.env` 和真实的 `~/.workbuddy`。
+`test_install.py` 在临时目录里验证 seed 的 `ADMIN_PASSWORD` 和 `../installer/setup_helper.py`（`.env`、默认 Hook、WorkBuddy 接入与移除）、微信目录探测（含 Mac 容器路径），以及 Mac 的 `install.sh` / `uninstall.sh`（语法、launchd plist、桌面 .app、参数、卸载；Windows 上用 Git Bash 跑，找不到就跳过），不碰本机 `.env`、真实的 `~/.workbuddy`、桌面和 LaunchAgents。真 Mac 上的端到端安装见 `../.github/workflows/macos-install.yml`。
 
 ## 账号
 

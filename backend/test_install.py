@@ -1,6 +1,8 @@
-"""一键安装流程测试：seed 的 ADMIN_PASSWORD 与 installer/setup_helper.py（.env、默认 hook、接入 / 移除 WorkBuddy）。
+"""一键安装流程测试：seed 的 ADMIN_PASSWORD 与 installer/setup_helper.py（.env、默认 hook、接入 / 移除 WorkBuddy），
+微信目录探测（含 macOS 容器路径），以及 macOS 的 install.sh / uninstall.sh（launchd plist、桌面 .app、参数、卸载）。
 
-全部在临时目录里进行：不碰本机 backend/.env、开发库，也不碰真实的 ~/.workbuddy。
+全部在临时目录里进行：不碰本机 backend/.env、开发库，也不碰真实的 ~/.workbuddy、桌面和 LaunchAgents。
+macOS 脚本部分需要 bash（Windows 上用 Git Bash，找不到就跳过）；不会调用 launchctl 加载任何服务。
 用法：python test_install.py
 """
 import argparse
@@ -232,6 +234,180 @@ def test_workbuddy(helper, tmp: Path):
     check("没装 WorkBuddy 时跳过且不建目录", not (tmp / "no-workbuddy").exists())
 
 
+# ---------------------------------------------------------------- 微信目录探测（含 macOS 容器路径）
+def test_wechat_detector(tmp: Path):
+    from app.wechat_realtime.db_detector import detect_wechat_db_storage
+
+    home = tmp / "mac-home"
+    root = home / "Library" / "Containers" / "com.tencent.xinWeChat" / "Data" / "Documents" / "xwechat_files"
+    (root / "wxid_abc123_9f1e" / "db_storage" / "message").mkdir(parents=True)
+    (root / "all_users" / "db_storage").mkdir(parents=True)  # 公共目录，不算账号
+    (root / "wxid_nodb").mkdir()
+    found = detect_wechat_db_storage(home=home)
+    check("微信探测：找到 macOS 容器里的 4.x 账号", [f["account"] for f in found] == ["wxid_abc123_9f1e"]
+          and found[0]["has_message_dir"] and found[0]["db_storage_path"].endswith("db_storage"), found)
+    win_home = tmp / "win-home"
+    (win_home / "Documents" / "xwechat_files" / "wxid_win" / "db_storage").mkdir(parents=True)
+    check("微信探测：Windows「文档」下的 4.x 账号", [f["account"] for f in detect_wechat_db_storage(home=win_home)]
+          == ["wxid_win"])
+    check("微信探测：没有微信目录时返回空", detect_wechat_db_storage(home=tmp / "empty-home") == [])
+
+
+# ---------------------------------------------------------------- macOS 安装脚本（install.sh / uninstall.sh）
+MAC_SCRIPTS = ("installer/install.sh", "installer/uninstall.sh", "安装老板工作台.command", "卸载老板工作台.command")
+TEST_LABEL = "com.boss-station.selftest"  # 不用真正的服务名，真 Mac 上跑测试也不会动到已装好的服务
+
+
+def find_bash() -> str | None:
+    if os.name != "nt":
+        return shutil.which("bash")
+    # Windows 上只用 Git Bash；System32\bash.exe 是 WSL，路径和权限都不一样
+    cands = []
+    git = shutil.which("git")
+    if git:
+        p = Path(git).resolve()
+        cands += [up / sub / "bash.exe" for up in p.parents[:3] for sub in ("bin", Path("usr") / "bin")]
+    cands.append(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe")
+    return next((str(c) for c in cands if c.exists()), None)
+
+
+def make_fake_repo(tmp: Path) -> Path:
+    repo = tmp / "mac repo & co"  # 路径带空格和 &：检验引号和 plist 的 XML 转义
+    (repo / "installer").mkdir(parents=True)
+    for name in ("install.sh", "uninstall.sh", "setup_helper.py"):
+        shutil.copy2(REPO / "installer" / name, repo / "installer" / name)
+    venv_bin = repo / "backend" / ".venv" / "bin"
+    venv_bin.mkdir(parents=True)
+    (repo / "backend" / "serve.py").write_text("", encoding="utf-8")
+    py = venv_bin / "python"  # 假的 venv Python：转给当前解释器
+    py.write_text(f'#!/bin/bash\nexec "{Path(sys.executable).as_posix()}" "$@"\n', encoding="utf-8", newline="\n")
+    py.chmod(0o755)
+    return repo
+
+
+def run_bash(bash: str, script: str, home: Path, repo: Path) -> subprocess.CompletedProcess:
+    env = {**os.environ, "HOME": home.as_posix(), "FAKE_REPO": repo.as_posix(), "BOSS_LAUNCHD_LABEL": TEST_LABEL,
+           "WORKBUDDY_CONFIG_DIR": str(home / ".workbuddy")}
+    return subprocess.run([bash, "-c", script], env=env, capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", timeout=180)
+
+
+def kv(out: str) -> dict:
+    return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+
+
+def test_mac_scripts(tmp: Path):
+    import plistlib
+
+    for rel in MAC_SCRIPTS:
+        check(f"{rel}：LF 换行（CRLF 会让 bash 报错）", b"\r" not in (REPO / rel).read_bytes())
+    r = subprocess.run(["git", "-c", "core.quotepath=false", "ls-files", "-s", "--", *MAC_SCRIPTS], cwd=REPO,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode == 0 and r.stdout.strip():
+        modes = {line.split("\t", 1)[1]: line.split()[0] for line in r.stdout.splitlines()}
+        check("Mac 脚本在 git 里带可执行位（双击 .command 需要）",
+              len(modes) == len(MAC_SCRIPTS) and set(modes.values()) == {"100755"}, modes)
+
+    bash = find_bash()
+    if not bash:
+        print("SKIP  没找到 bash（Windows 需要 Git for Windows），跳过 install.sh / uninstall.sh 测试")
+        return
+    for rel in MAC_SCRIPTS:
+        r = subprocess.run([bash, "-n", (REPO / rel).as_posix()], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        check(f"{rel}：bash 语法检查", r.returncode == 0, r.stderr[-300:])
+
+    repo = make_fake_repo(tmp)
+    home = tmp / "mac-user"
+    home.mkdir()
+    plist_path = home / "Library" / "LaunchAgents" / f"{TEST_LABEL}.plist"
+    app = home / "Desktop" / "老板工作台.app"
+
+    r = run_bash(bash, r'''
+source "$FAKE_REPO/installer/install.sh"
+echo "VENV_PY=$VENV_PY"; echo "SERVE_PY=$SERVE_PY"; echo "BACKEND=$BACKEND"
+echo "ESC=$(xml_escape 'a&b<c>"d')"
+write_launch_agent 1 && cp "$AGENT_PLIST" "$HOME/agent-on.plist"
+write_launch_agent 0 && cp "$AGENT_PLIST" "$HOME/agent-off.plist"
+write_launcher_app; echo "APP_RC=$?"
+bash -n "$DESKTOP_APP/Contents/MacOS/launcher"; echo "LAUNCHER_SYNTAX=$?"
+[ -x "$DESKTOP_APP/Contents/MacOS/launcher" ]; echo "LAUNCHER_X=$?"
+for a in "--port 80" "--port 99999" "--port abc" "--preset foo" "--bogus" "--port"; do (parse_args $a 2>/dev/null); echo "BAD[$a]=$?"; done
+(parse_args -Port 8010 -NoAutostart --preset=retail --no-desktop -Yes --wechat-db "/x y/db_storage" \
+  && echo "PARSED=$PORT|$NO_AUTOSTART|$PRESET|$NO_DESKTOP|$YES|$WECHAT_DB_ARG")
+echo "PYCHECK=$(py_check "$VENV_PY")"
+mkdir -p "$HOME/old-py"; printf '#!/bin/bash\necho "3|9|/usr/bin/python3.9"\n' > "$HOME/old-py/python"; chmod +x "$HOME/old-py/python"
+py_check "$HOME/old-py/python" >/dev/null; echo "PYCHECK_OLD=$?"
+for v in 18.19.0 22.3.0 16.20.0; do
+  d="$WB_HOME/binaries/node/versions/v$v/bin"; mkdir -p "$d"; printf '#!/bin/bash\necho v%s\n' "$v" > "$d/node"; chmod +x "$d/node"
+done
+if [ -x /opt/homebrew/bin/node ] || [ -x /usr/local/bin/node ]; then echo "NODE=skip"; else
+  PATH=/usr/bin:/bin find_node; echo "NODE=$NODE_VERSION|$NODE_BUNDLED"; fi
+''', home, repo)
+    out = kv(r.stdout)
+    check("install.sh 可被 source 且不执行安装", r.returncode == 0 and "VENV_PY" in out, (r.stdout + r.stderr)[-600:])
+    check("xml_escape 转义 & < >", out.get("ESC") == 'a&amp;b&lt;c&gt;"d', out.get("ESC"))
+    try:
+        on = plistlib.loads((home / "agent-on.plist").read_bytes())
+        off = plistlib.loads((home / "agent-off.plist").read_bytes())
+        check("launchd plist：合法且登录后自启（RunAtLoad=true）", on["RunAtLoad"] is True and on["Label"] == TEST_LABEL)
+        check("launchd plist：--no-autostart 时 RunAtLoad=false", off["RunAtLoad"] is False)
+        check("launchd plist：路径带 & 也原样还原（XML 转义正确）",
+              on["ProgramArguments"] == [out.get("VENV_PY"), out.get("SERVE_PY")]
+              and on["WorkingDirectory"] == out.get("BACKEND") and "&" in on["WorkingDirectory"], on)
+        check("launchd plist：日志写到 backend/logs", on["StandardErrorPath"].endswith("/logs/launchd.log"))
+    except Exception as exc:
+        check("launchd plist 可解析", False, exc)
+    try:
+        info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
+        check("桌面 .app：Info.plist 合法且带本项目标识", out.get("APP_RC") == "0"
+              and info["CFBundleIdentifier"] == "com.boss-station.launcher" and info["CFBundleExecutable"] == "launcher")
+    except Exception as exc:
+        check("桌面 .app：Info.plist 可解析", False, exc)
+    launcher = (app / "Contents" / "MacOS" / "launcher").read_text(encoding="utf-8")
+    check("桌面 .app：启动脚本语法正确、可执行、指向本项目", out.get("LAUNCHER_SYNTAX") == "0"
+          and out.get("LAUNCHER_X") == "0" and out.get("BACKEND", "?") in launcher and TEST_LABEL in launcher)
+    bad = {k: v for k, v in out.items() if k.startswith("BAD[")}
+    check("参数检查：端口超范围 / 非数字 / 未知模板 / 未知参数 / 缺值都拒绝",
+          len(bad) == 6 and all(v == "2" for v in bad.values()), bad)
+    check("参数解析：兼容 Windows 写法和 --x=y", out.get("PARSED") == "8010|1|retail|1|1|/x y/db_storage",
+          out.get("PARSED"))
+    check("Python 检查：接受 3.10-3.13", out.get("PYCHECK", "").startswith(f"3.{sys.version_info[1]}|")
+          if (3, 10) <= sys.version_info[:2] <= (3, 13) else True, out.get("PYCHECK"))
+    check("Python 检查：拒绝 3.9", out.get("PYCHECK_OLD") == "1")
+    if out.get("NODE") != "skip":
+        check("Node 检查：没有系统 Node 时用 WorkBuddy 自带的最新版（忽略 16.x）", out.get("NODE") == "22.3.0|1",
+              out.get("NODE"))
+
+    # 卸载：只删本项目的 plist / .app / WorkBuddy 条目，默认保留数据
+    wb = home / ".workbuddy"
+    wb.mkdir(exist_ok=True)
+    (wb / "mcp.json").write_text(json.dumps({"mcpServers": {"boss-workbench": {"command": "node"},
+                                                            "other": {"command": "x"}}}), encoding="utf-8")
+    backend = repo / "backend"
+    (backend / ".env").write_text("PORT=8000\n", encoding="utf-8")
+    (backend / "logs").mkdir(exist_ok=True)
+    (backend / "logs" / "backend.pid").write_text("999999", encoding="utf-8")  # 不存在的进程：不能误杀，删掉记录
+    r = run_bash(bash, 'bash "$FAKE_REPO/installer/uninstall.sh" --yes', home, repo)
+    servers = json.loads((wb / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    check("uninstall.sh：删除 launchd plist 和桌面 .app", r.returncode == 0 and not plist_path.exists()
+          and not app.exists(), (r.stdout + r.stderr)[-600:])
+    check("uninstall.sh：只从 mcp.json 移除 boss-workbench", list(servers) == ["other"], servers)
+    check("uninstall.sh：--yes 默认保留数据", (backend / ".env").exists() and "数据已保留" in r.stdout)
+    check("uninstall.sh：清掉过期的进程号记录", not (backend / "logs" / "backend.pid").exists())
+
+    (app / "Contents").mkdir(parents=True)
+    (app / "Contents" / "Info.plist").write_text("<plist><dict><key>CFBundleIdentifier</key>"
+                                                 "<string>com.example.other</string></dict></plist>", encoding="utf-8")
+    r = run_bash(bash, 'source "$FAKE_REPO/installer/install.sh"; write_launcher_app; echo "RC=$?"', home, repo)
+    check("install.sh：桌面上已有别人的同名 .app 时不覆盖", kv(r.stdout).get("RC") == "1"
+          and "com.example.other" in (app / "Contents" / "Info.plist").read_text(encoding="utf-8"))
+    r = run_bash(bash, 'bash "$FAKE_REPO/installer/uninstall.sh" --purge-data', home, repo)
+    check("uninstall.sh：别人的同名 .app 不删", app.exists() and "不是本安装生成的" in r.stdout, r.stdout[-300:])
+    check("uninstall.sh：--purge-data 删除数据和 Python 环境", not (backend / ".env").exists()
+          and not (backend / "logs").exists() and not (backend / ".venv").exists(), r.stdout[-300:])
+
+
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="boss_install_test_"))
     saved_wb = os.environ.get("WORKBUDDY_CONFIG_DIR")
@@ -240,6 +416,8 @@ def main() -> int:
         helper = load_helper()
         test_env_and_hooks(helper, tmp)
         test_workbuddy(helper, tmp)
+        test_wechat_detector(tmp)
+        test_mac_scripts(tmp)
     finally:
         if saved_wb is None:
             os.environ.pop("WORKBUDDY_CONFIG_DIR", None)

@@ -1,7 +1,8 @@
-"""一键安装后的启动器：用 pythonw 无窗口运行后端。
+"""一键安装后的启动器：无窗口运行后端。
 
-    pythonw serve.py          # 开机自启用：后台启动（已在运行就什么都不做）
-    pythonw serve.py --open   # 桌面图标用：没运行就启动，然后打开工作台页面
+    pythonw serve.py          # Windows 开机自启用：后台启动（已在运行就什么都不做）
+    pythonw serve.py --open   # Windows 桌面图标用：没运行就启动，然后打开工作台页面
+    python serve.py           # macOS：由 launchd（~/Library/LaunchAgents/com.boss-station.workbench.plist）运行
 
 - 端口：backend/.env 里的 PORT（默认 8000），只监听 127.0.0.1，不对局域网开放。
 - 日志：backend/logs/backend.log（超过 5MB 自动轮换一份）。
@@ -68,7 +69,9 @@ def main() -> int:
     log_path = LOG_DIR / "backend.log"
     if log_path.exists() and log_path.stat().st_size > 5 * 1024 * 1024:
         log_path.replace(LOG_DIR / "backend.log.1")
-    if sys.stdout is None or sys.stderr is None or "pythonw" in Path(sys.executable).name.lower():
+    # 没有控制台时（Windows 的 pythonw、macOS 的 launchd / nohup）把输出写进日志文件
+    if (sys.stdout is None or sys.stderr is None or "pythonw" in Path(sys.executable).name.lower()
+            or not sys.stdout.isatty()):
         log = open(log_path, "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = log
     (LOG_DIR / "backend.pid").write_text(str(os.getpid()), encoding="utf-8")

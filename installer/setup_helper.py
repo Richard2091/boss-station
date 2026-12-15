@@ -1,4 +1,5 @@
-"""一键安装的 Python 部分（由 install.ps1 / uninstall.ps1 用 backend\\.venv 里的 Python 调用）。
+"""一键安装的 Python 部分（由 install.ps1 / uninstall.ps1，或 macOS 的 install.sh / uninstall.sh，
+用 backend/.venv 里的 Python 调用）。
 
 子命令：
   env            写 / 补全 backend/.env（随机 SECRET_KEY 与管理员密码；已有值保留）
@@ -8,7 +9,8 @@
   workbuddy      接入 WorkBuddy：合并 mcp.json、安装技能、安装并注册专家
   unworkbuddy    从 WorkBuddy 移除以上内容（mcp.json 只删 boss-workbench 一项）
 
-WorkBuddy 目录：环境变量 WORKBUDDY_CONFIG_DIR，没设时为 %USERPROFILE%\\.workbuddy。
+WorkBuddy 目录：环境变量 WORKBUDDY_CONFIG_DIR，没设时为用户目录下的 .workbuddy
+（Windows：%USERPROFILE%\\.workbuddy；macOS：~/.workbuddy）。
 所有对 WorkBuddy 文件的修改都先备份，只动本项目自己的条目。
 """
 from __future__ import annotations
