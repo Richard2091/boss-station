@@ -1,0 +1,237 @@
+/* ============================================================
+ * 驾驶舱 · AI 实时中枢（配合 live.js）
+ * 研判颜色：滤除=灰  归档=紫  主动关注=琥珀  Hook=青  老板发出=绿
+ * ============================================================ */
+:root {
+  --lv-ignore: #98A2B3;
+  --lv-archive: #6E64D8;
+  --lv-proactive: #D97706;
+  --lv-urgent: #DC2626;
+  --lv-hook: #0891B2;
+  --lv-self: #0F9F6E;
+  --lv-glow: rgba(37, 99, 235, .18);
+}
+html[data-theme="dark"] {
+  --lv-ignore: #64748B;
+  --lv-archive: #A78BFA;
+  --lv-proactive: #FBBF24;
+  --lv-urgent: #F87171;
+  --lv-hook: #22D3EE;
+  --lv-self: #34D399;
+  --lv-glow: rgba(56, 189, 248, .22);
+}
+
+#heroMsgs.tick, #heroShield.tick, #heroLag.tick { animation: fxTick .6s ease; }
+#heroMsgs, #heroLag { color: var(--primary-strong); }
+
+/* ---------- 顶部运行状态条 ---------- */
+.ops-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; min-height: 28px; }
+.ops-pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  font-size: 12px; color: var(--text-2); white-space: nowrap;
+}
+.ops-pill b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ops-pill em { font-style: normal; color: var(--text-3); margin-left: 2px; }
+.ops-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); position: relative; flex: none; }
+.ops-pill.ok i { background: var(--lv-self); box-shadow: 0 0 8px var(--lv-self); }
+.ops-pill.ok i::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid var(--lv-self); animation: lvRing 1.8s ease-out infinite; }
+.ops-pill.ok { color: var(--text); border-color: color-mix(in srgb, var(--lv-self) 45%, var(--border)); }
+.ops-pill.warn i { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.ops-pill.demo i { background: var(--lv-archive); box-shadow: 0 0 8px var(--lv-archive); }
+.ops-pill.lock::before { content: '🔒'; font-size: 11px; }
+.ops-pill.gate::before { content: '⛨'; font-size: 12px; color: var(--primary); }
+@keyframes lvRing { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(1.9); opacity: 0; } }
+
+/* ---------- 实时中枢布局 ---------- */
+.live-grid { grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); margin-bottom: 14px; align-items: stretch; }
+
+/* ---------- 微信实时神经流 ---------- */
+.live-feed-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+.lf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.lf-title { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; }
+.lf-pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--lv-self); position: relative; box-shadow: 0 0 10px var(--lv-self); }
+.lf-pulse::after { content: ''; position: absolute; inset: -5px; border-radius: 50%; border: 1.5px solid var(--lv-self); animation: lvRing 1.6s ease-out infinite; }
+.lf-mode { font-size: 10.5px; font-weight: 600; letter-spacing: .6px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); }
+.lf-mode.m-live { color: var(--lv-self); border-color: color-mix(in srgb, var(--lv-self) 55%, transparent); background: color-mix(in srgb, var(--lv-self) 10%, transparent); }
+.lf-mode.m-demo, .lf-mode.m-idle { color: var(--lv-archive); border-color: color-mix(in srgb, var(--lv-archive) 50%, transparent); }
+.lf-tools { display: flex; gap: 6px; }
+.lf-privacy.on { color: var(--lv-self); border-color: color-mix(in srgb, var(--lv-self) 50%, var(--border)); }
+.lf-decide b { display: inline-block; min-width: 18px; padding: 0 5px; margin: 0 2px; border-radius: 999px; background: var(--lv-proactive); color: #fff; font-size: 11px; line-height: 17px; text-align: center; }
+
+.lf-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 8px; font-size: 11px; color: var(--text-3); }
+.lf-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.vt-dot { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+.vt-dot.ignore { background: var(--lv-ignore); }
+.vt-dot.archive { background: var(--lv-archive); }
+.vt-dot.proactive { background: var(--lv-proactive); }
+.vt-dot.hook { background: var(--lv-hook); }
+.vt-dot.self { background: var(--lv-self); }
+
+.lf-body {
+  position: relative; flex: 1; min-height: 300px; max-height: 430px; overflow-y: auto; overflow-x: hidden;
+  margin: 0 -4px; padding: 2px 4px; scrollbar-width: thin;
+  mask-image: linear-gradient(to bottom, #000 82%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent);
+}
+html[data-theme="dark"] .lf-body {
+  background-image: repeating-linear-gradient(0deg, rgba(148, 163, 184, .035) 0 1px, transparent 1px 4px);
+}
+.lf-row {
+  display: grid; grid-template-columns: 58px 26px minmax(0, 1fr); gap: 0 10px; align-items: start;
+  padding: 8px 8px 8px 6px; border-radius: 8px; border-left: 2px solid transparent;
+  transition: background var(--dur, .25s);
+}
+.lf-row + .lf-row { margin-top: 2px; }
+.lf-row:hover { background: var(--surface-2); }
+.lf-row.v-ignore { opacity: .62; }
+.lf-row.v-archive { border-left-color: color-mix(in srgb, var(--lv-archive) 45%, transparent); }
+.lf-row.v-proactive { border-left-color: var(--lv-proactive); background: color-mix(in srgb, var(--lv-proactive) 7%, transparent); }
+.lf-row.v-self { border-left-color: var(--lv-self); }
+.lf-row.fresh { animation: lfIn .55s var(--ease, ease-out), lfFlash 1.8s ease-out; }
+@keyframes lfIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes lfFlash { 0% { box-shadow: inset 0 0 0 1px var(--primary), 0 0 18px var(--lv-glow); } 100% { box-shadow: inset 0 0 0 1px transparent, 0 0 0 transparent; } }
+.lf-row.v-ignore.fresh { animation: lfIn .55s var(--ease, ease-out); }
+
+.lf-time { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11px; color: var(--text-3); padding-top: 3px; font-variant-numeric: tabular-nums; }
+.lf-av {
+  width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center;
+  font-size: 12px; font-weight: 600; color: var(--primary-strong); background: var(--primary-bg);
+}
+.v-self .lf-av { color: var(--lv-self); background: color-mix(in srgb, var(--lv-self) 14%, transparent); }
+.v-proactive .lf-av { color: var(--lv-proactive); background: color-mix(in srgb, var(--lv-proactive) 16%, transparent); }
+.lf-main { min-width: 0; }
+.lf-meta { display: flex; align-items: center; gap: 7px; font-size: 12.5px; min-width: 0; }
+.lf-meta b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.lf-chat { color: var(--text-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-chat::before { content: '· '; }
+.lf-lag { margin-left: auto; font-family: ui-monospace, Consolas, monospace; font-size: 10.5px; color: var(--lv-hook); opacity: .85; flex: none; }
+.lf-text { margin-top: 3px; font-size: 13px; color: var(--text-2); line-height: 1.45; min-height: 14px; }
+.lf-plain { word-break: break-all; }
+.redact {
+  display: inline-block; max-width: 100%; height: 9px; border-radius: 3px; vertical-align: middle;
+  background: linear-gradient(90deg, var(--border) 0%, var(--border-strong) 45%, var(--border) 90%);
+  background-size: 220% 100%; animation: lvShimmer 2.6s linear infinite;
+}
+html[data-theme="dark"] .redact { background-image: linear-gradient(90deg, rgba(148, 163, 184, .16), rgba(148, 163, 184, .32), rgba(148, 163, 184, .16)); }
+@keyframes lvShimmer { from { background-position: 110% 0; } to { background-position: -110% 0; } }
+
+.lf-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.vt, .lf-hook {
+  display: inline-flex; align-items: center; height: 19px; padding: 0 7px; border-radius: 5px;
+  font-size: 11px; line-height: 1; white-space: nowrap; border: 1px solid transparent;
+}
+.vt-ignore { color: var(--lv-ignore); border-color: color-mix(in srgb, var(--lv-ignore) 35%, transparent); }
+.vt-archive { color: var(--lv-archive); background: color-mix(in srgb, var(--lv-archive) 11%, transparent); }
+.vt-proactive { color: var(--lv-proactive); background: color-mix(in srgb, var(--lv-proactive) 14%, transparent); font-weight: 600; }
+.vt-self { color: var(--lv-self); background: color-mix(in srgb, var(--lv-self) 12%, transparent); }
+.vt-none { color: var(--text-3); border-color: var(--border); }
+.lf-hook {
+  display: inline-block; line-height: 17px; max-width: 240px; overflow: hidden; text-overflow: ellipsis;
+  color: var(--lv-hook); background: color-mix(in srgb, var(--lv-hook) 12%, transparent); border-color: color-mix(in srgb, var(--lv-hook) 30%, transparent);
+}
+
+.lf-empty { display: grid; place-items: center; gap: 14px; padding: 70px 10px; color: var(--text-3); font-size: 13px; text-align: center; }
+.lf-empty-ring { width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--primary); animation: spin 1.2s linear infinite; }
+
+/* ---------- 会话雷达 ---------- */
+.radar-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.radar {
+  position: relative; width: 100%; max-width: 236px; aspect-ratio: 1; margin: 0 auto; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--primary) 9%, transparent) 0%, transparent 70%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent), 0 0 32px var(--lv-glow);
+  overflow: visible;
+}
+.radar-grid { position: absolute; inset: 0; width: 100%; height: 100%; }
+.radar-grid circle, .radar-grid line { fill: none; stroke: color-mix(in srgb, var(--primary) 26%, transparent); stroke-width: .35; }
+.radar-grid line { stroke-dasharray: 1 1.6; }
+.radar-sweep {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 0deg, color-mix(in srgb, var(--primary) 42%, transparent) 0deg, transparent 70deg, transparent 360deg);
+  animation: lvSweep 4.2s linear infinite; pointer-events: none;
+  mask-image: radial-gradient(circle, #000 69%, transparent 70.5%);
+  -webkit-mask-image: radial-gradient(circle, #000 69%, transparent 70.5%);
+}
+@keyframes lvSweep { to { transform: rotate(360deg); } }
+.radar-blips { position: absolute; inset: 0; }
+.blip {
+  position: absolute; width: 0; height: 0; transition: left .9s var(--ease, ease), top .9s var(--ease, ease);
+  z-index: 2;
+}
+.blip i {
+  position: absolute; left: -3.5px; top: -3.5px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--primary); box-shadow: 0 0 8px var(--primary);
+}
+.blip.k-ignore i { background: var(--lv-ignore); box-shadow: none; width: 5px; height: 5px; left: -2.5px; top: -2.5px; }
+.blip.k-archive i { background: var(--lv-archive); box-shadow: 0 0 6px var(--lv-archive); }
+.blip.k-proactive i { background: var(--lv-proactive); box-shadow: 0 0 10px var(--lv-proactive); }
+.blip.k-self i { background: var(--lv-self); box-shadow: 0 0 8px var(--lv-self); }
+.blip em {
+  display: none; position: absolute; left: 7px; top: -8px; font-style: normal; font-size: 10.5px; color: var(--text-2);
+  white-space: nowrap; max-width: 84px; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+  text-shadow: 0 0 4px var(--surface), 0 0 4px var(--surface);
+}
+.blip.left em { left: auto; right: 7px; text-align: right; }
+.blip.labeled em { display: block; }
+.blip:hover em { display: block; color: var(--text); z-index: 3; }
+.blip.ping i::after {
+  content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 1.5px solid currentColor;
+  color: var(--primary); animation: lvPing 1.3s ease-out;
+}
+.blip.k-proactive.ping i::after { color: var(--lv-proactive); }
+.blip.k-self.ping i::after { color: var(--lv-self); }
+@keyframes lvPing { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(5.5); opacity: 0; } }
+.radar-core {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3;
+  width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; align-content: center; gap: 1px;
+  background: var(--surface); border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+  box-shadow: 0 0 18px var(--lv-glow);
+}
+.radar-core b { font-size: 12px; color: var(--primary-strong); }
+.radar-core small { font-size: 9.5px; color: var(--text-3); font-family: ui-monospace, Consolas, monospace; }
+
+/* ---------- 遥测 ---------- */
+.telemetry { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.tm-tile { position: relative; padding: 9px 10px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); overflow: hidden; min-width: 0; }
+.tm-k { font-size: 11px; color: var(--text-3); }
+.tm-v { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.3px; line-height: 1.25; }
+.tm-v small { font-size: 11px; font-weight: 400; color: var(--text-3); margin-left: 2px; }
+.tm-sub { font-size: 10.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tm-spark { position: absolute; right: 8px; top: 10px; width: 46%; height: 26px; opacity: .9; }
+.tm-spark polyline { fill: none; stroke: var(--lv-hook); stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+html[data-theme="dark"] .tm-tile { background: rgba(15, 23, 42, .55); }
+
+/* ---------- Cole 三道闸门漏斗 ---------- */
+.live-funnel { display: grid; gap: 6px; padding-top: 2px; }
+.lfn-title { font-size: 11.5px; color: var(--text-2); margin-bottom: 2px; }
+.lfn-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) 52px; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-2); }
+.lfn-row b { text-align: right; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.lfn-bar { height: 7px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.lfn-bar i { display: block; height: 100%; border-radius: 4px; transition: width .8s var(--ease, ease); }
+.lfn-bar i.scan { background: linear-gradient(90deg, var(--primary), var(--lv-hook)); }
+.lfn-bar i.ignore { background: var(--lv-ignore); }
+.lfn-bar i.archive { background: var(--lv-archive); }
+.lfn-bar i.proactive { background: var(--lv-proactive); box-shadow: 0 0 8px var(--lv-proactive); }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 1180px) {
+  .live-grid { grid-template-columns: 1fr; }
+  .radar-card { display: grid; grid-template-columns: 236px minmax(0, 1fr); grid-template-areas: 'head head' 'radar tm' 'funnel funnel'; align-items: center; }
+  .rc-head { grid-area: head; }
+  .radar { grid-area: radar; }
+  .telemetry { grid-area: tm; }
+  .live-funnel { grid-area: funnel; }
+}
+@media (max-width: 680px) {
+  .radar-card { display: flex; }
+  .lf-row { grid-template-columns: 50px minmax(0, 1fr); }
+  .lf-av { display: none; }
+  .lf-tools { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .radar-sweep, .redact, .lf-pulse::after, .ops-pill.ok i::after, .lf-empty-ring { animation: none; }
+  .lf-row.fresh { animation: none; }
+  .blip { transition: none; }
+}

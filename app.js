@@ -14,11 +14,8 @@ function syncDataFromConfig() {
   DATA.schedule = C.widgets.schedule;
   DATA.docs = C.knowledge.docs;
   DATA.stream = C.messages.stream;
-  DATA.quickQs = C.assistant.quickQs;
-  DATA.permList = C.assistant.permList;
   viewTitles = {
-    dashboard: ['总览驾驶舱', `${C.brand.date} · 数据更新于 ${C.brand.syncTime}`],
-    assistant: ['数字分身', '检索知识库与业务数据，生成草稿经确认后执行'],
+    dashboard: ['总览驾驶舱', `${C.brand.date} · 数据更新于 ${C.brand.syncTime} · 提问请到 WorkBuddy`],
     knowledge: ['本地知识库', '文档本地存储，检索可追溯来源'],
     messages: ['消息中心', '企微为主入口 · 个人微信经转发汇入'],
     sources: ['数据接入', '业务系统经适配层统一映射为标准经营字段'],
@@ -30,7 +27,6 @@ syncDataFromConfig();
 
 /* ============ 状态 ============ */
 const state = {
-  chatCount: 0,
   executedCount: 0,
   audit: [],
   drafts: [],       // 待确认草稿 {id, text, origText, edited, target, source, streamIdx}
@@ -41,17 +37,15 @@ const state = {
   proactiveMode: 'assist',
   localApiToken: null,
   localBackendReady: false,
-  sourceRegistry: {},
-  uploadFromChat: false,
   presetKey: 'default',
   trendPeriod: 'month',
   kbFilter: '全部',
-  kbQuery: '',
-  busy: false
+  kbQuery: ''
 };
 
 /* ============ 工具函数 ============ */
 const $ = (id) => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const esc = (s) => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 /* 云能力是否启用：SDK 就绪 + 已登录会话 */
 function isCloud() {
@@ -72,7 +66,6 @@ function addAudit(action, detail) {
   state.audit.unshift({ action, detail, time: now() });
   state.executedCount++;
   renderAudit();
-  renderSession();
   if (isCloud()) {
     CloudBridge.addAudit(action, detail, state.cloudSession).catch(e => {
       toast('审计云端保存失败：' + (e.message || '未知错误'));
@@ -145,56 +138,42 @@ function renderMorningBrief() {
   const weakRegion = sortedRegions[0];
   const topTodo = (DATA.todos && DATA.todos.items && DATA.todos.items[0]) || '暂无待审批事项';
   const topRisk = (DATA.risks && DATA.risks.items && DATA.risks.items[0]) || '暂无重点风险';
+  const fmtItem = it => (typeof it === 'object' ? `${it.t} ${it.v}` : it);
 
   const chips = [
     {
-      k: '经营焦点 · 点击解读',
+      k: '经营焦点',
       v: `${k0.label} ${k0.value}（${k0.change}）${weakRegion ? ` · 需关注 ${weakRegion.name} ${weakRegion.value}%` : ''}`,
       q: `请结合当前${k0.label}和${weakRegion ? weakRegion.name : '各区域'}表现做个简要经营点评`,
     },
     {
       k: `待拍板 (${DATA.todos?.tag || '0'})`,
-      v: topTodo,
-      q: `帮我评估待审批事项「${topTodo}」以及需要注意的条款`,
+      v: fmtItem(topTodo),
+      q: `帮我评估待审批事项「${fmtItem(topTodo)}」以及需要注意的条款`,
     },
     {
       k: `头号风险 (${DATA.risks?.tag || '0'})`,
-      v: topRisk,
-      q: `展开说说当前风险预警「${topRisk}」以及应对建议`,
+      v: fmtItem(topRisk),
+      q: `展开说说当前风险预警「${fmtItem(topRisk)}」以及应对建议`,
     },
   ];
+  state.briefQs = chips.map(ch => ch.q);
 
   box.innerHTML = `
     <div class="brief-head">
       <div class="brief-title">
-        <span>AI 今日晨报 · ${esc(C.assistant.botName)}为您划重点</span>
-        <span class="brief-badge">点击任一要点直接追问</span>
+        <span>AI 今日晨报 · 已为您划重点</span>
+        <span class="brief-badge">点要点 → 复制问题，到 WorkBuddy 粘贴追问</span>
       </div>
       <span class="card-sub">${esc(C.brand.dataSources)} · ${esc(C.brand.syncTime)}</span>
     </div>
     <div class="brief-chips">
-      ${chips.map(ch => `
-        <button class="brief-chip" type="button" onclick="askFromWidget('${esc(ch.q).replace(/'/g, '&#39;')}')">
+      ${chips.map((ch, i) => `
+        <button class="brief-chip" type="button" onclick="askInWorkBuddy(state.briefQs[${i}])">
           <span class="brief-chip-k">${esc(ch.k)}</span>
           <span class="brief-chip-v">${esc(ch.v)}</span>
         </button>`).join('')}
-    </div>
-    <div class="brief-ask">
-      <button class="btn btn-sm chat-voice-btn" id="dashVoiceBtn" type="button" title="语音直接问分身">🎤</button>
-      <input id="dashAskInput" type="text" placeholder="直接在这里向${esc(C.assistant.botName)}提问，例如：今天日程有什么安排？或：帮我回复陈强">
-      <button class="btn btn-primary btn-sm" id="dashAskBtn" type="button">问分身</button>
     </div>`;
-
-  $('dashAskBtn')?.addEventListener('click', () => {
-    const val = ($('dashAskInput')?.value || '').trim();
-    if (!val) { goView('assistant'); return; }
-    $('dashAskInput').value = '';
-    askFromWidget(val);
-  });
-  $('dashAskInput')?.addEventListener('keydown', e => {
-    if (e.key === 'Enter') $('dashAskBtn')?.click();
-  });
-  $('dashVoiceBtn')?.addEventListener('click', () => toggleVoiceInput('dashAskInput', $('dashVoiceBtn'), true));
 }
 
 function getTrendSeries() {
@@ -293,11 +272,13 @@ function renderChart() {
 }
 
 function renderProgress() {
+  if ($('regionsTitle')) $('regionsTitle').textContent = C.metrics.regionsTitle || '目标达成率';
+  if ($('regionsSub')) $('regionsSub').textContent = C.metrics.regionsSub || '第四季度 · 按大区';
   $('progressBox').innerHTML = DATA.regions.map(r => {
     const q = `分析一下${r.name}当前达成率（${r.value}%）的表现、差距原因和建议动作`;
     return `
-    <div class="progress-row clickable" onclick="askFromWidget('${esc(q).replace(/'/g, '&#39;')}')">
-      <div class="progress-label"><span>${esc(r.name)}<span class="progress-hint">AI 解读</span></span><span style="font-weight:500">${r.value}%</span></div>
+    <div class="progress-row clickable" onclick="askInWorkBuddy('${esc(q).replace(/'/g, '&#39;')}')">
+      <div class="progress-label"><span>${esc(r.name)}<span class="progress-hint">复制去问 WorkBuddy</span></span><span style="font-weight:500">${r.value}%</span></div>
       <div class="progress-track"><div class="progress-fill" style="width:0%;background:${r.color}" data-w="${r.value}"></div></div>
     </div>`;
   }).join('');
@@ -314,8 +295,8 @@ function renderActionCards() {
     ${obj.items.map(it => {
       const label = typeof it === 'object' ? `${it.t} ${it.v}` : it;
       const askText = `请帮我分析一下${title}里的「${label}」`;
-      if (typeof it === 'object') return `<div class="list-row clickable" onclick="askFromWidget('${esc(askText).replace(/'/g, '&#39;')}')"><span class="dot ${obj.dot}"></span><span class="row-time">${esc(it.t)}</span><span>${esc(it.v)}</span></div>`;
-      return `<div class="list-row clickable" onclick="askFromWidget('${esc(askText).replace(/'/g, '&#39;')}')"><span class="dot ${obj.dot}"></span><span>${esc(it)}</span></div>`;
+      if (typeof it === 'object') return `<div class="list-row clickable" onclick="askInWorkBuddy('${esc(askText).replace(/'/g, '&#39;')}')"><span class="dot ${obj.dot}"></span><span class="row-time">${esc(it.t)}</span><span>${esc(it.v)}</span></div>`;
+      return `<div class="list-row clickable" onclick="askInWorkBuddy('${esc(askText).replace(/'/g, '&#39;')}')"><span class="dot ${obj.dot}"></span><span>${esc(it)}</span></div>`;
     }).join('')}`;
   $('todoCard').innerHTML = build('待我审批', DATA.todos);
   $('riskCard').innerHTML = build('风险预警', DATA.risks);
@@ -323,229 +304,21 @@ function renderActionCards() {
   $('scheduleCard').innerHTML = build('今日日程', DATA.schedule);
 }
 
-function askFromWidget(question) {
-  goView('assistant');
-  botMessage(question);
+/* 工作台只做浏览：想追问就把问题复制到 WorkBuddy（WorkBuddy 就是老板的助理） */
+async function askInWorkBuddy(question) {
+  const q = String(question || '').trim();
+  if (!q) return;
+  let copied = false;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(q);
+      copied = true;
+    }
+  } catch (e) {}
+  toast(copied ? '已复制问题 · 到 WorkBuddy 粘贴即可让专家解读' : `请到 WorkBuddy 里问：${q}`);
 }
 
-/* ============ 数字分身 ============ */
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-
-/* 流式打字：逐字追加，带光标，结束回调 */
-function typeText(el, text, speed, done) {
-  let i = 0;
-  el.innerHTML = '<span class="type-body"></span><span class="stream-caret"></span>';
-  const bodyEl = el.firstElementChild;
-  const timer = setInterval(() => {
-    i++;
-    bodyEl.textContent = text.slice(0, i);
-    scrollChat();
-    if (i >= text.length) {
-      clearInterval(timer);
-      el.querySelector('.stream-caret')?.remove();
-      if (done) done();
-    }
-  }, speed);
-}
-
-/* 编排可视化：步骤逐条点亮 */
-async function renderOrchestration(box, steps) {
-  box.innerHTML = `<div class="orch">
-    <div class="orch-title"><span class="live-dot"></span>分身正在处理 · 过程可见</div>
-    <div id="orchSteps">${steps.map(s => `<div class="orch-step"><span class="os-ico"></span><span>${s}</span></div>`).join('')}</div>
-  </div>`;
-  const rows = box.querySelectorAll('.orch-step');
-  for (let i = 0; i < rows.length; i++) {
-    rows[i].classList.add('running');
-    scrollChat();
-    await sleep(220);
-    rows[i].classList.remove('running');
-    rows[i].classList.add('done');
-    rows[i].querySelector('.os-ico').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>';
-    await sleep(80);
-  }
-  await sleep(160);
-}
-
-/* 来源标准化并登记，支持点击溯源弹窗 */
-function registerSources(rawSources) {
-  return (rawSources || []).map((s, idx) => {
-    const obj = typeof s === 'string' ? { label: s } : { ...s };
-    if (!obj.docId) {
-      const matchedDoc = DATA.docs.find(d => obj.label.includes(d.title) || d.title.includes(obj.label.replace(/^.*?·\s*/, '')));
-      if (matchedDoc) obj.docId = 'builtin::' + matchedDoc.title;
-    }
-    const key = 'src-' + Date.now() + '-' + idx + '-' + Math.random().toString(36).slice(2, 5);
-    state.sourceRegistry[key] = obj;
-    return { key, ...obj };
-  });
-}
-
-function renderSourcesHtml(sources) {
-  const list = registerSources(sources);
-  if (!list.length) return '';
-  return `<div class="source-box"><div class="source-label">检索来源 · 点击可查看原文依据</div>
-    ${list.map(s => {
-      const canOpen = !!(s.docId || s.excerpt);
-      return canOpen
-        ? `<div class="source-item clickable" onclick="openSourceModal('${s.key}')"><b>·</b><span>${esc(s.label)}</span><span class="source-open-hint">查看原文</span></div>`
-        : `<div class="source-item"><b>·</b><span>${esc(s.label)}</span></div>`;
-    }).join('')}</div>`;
-}
-
-function renderDraftCardHtml(draft) {
-  return `<div class="draft-card" id="draft-${esc(draft.id)}">
-    <div class="draft-label">◆ 待确认草稿 · L2 确认后发送<span class="draft-edit-hint">可直接修改措辞</span></div>
-    <textarea class="draft-editor" data-draft-id="${esc(draft.id)}" oninput="updateDraftText('${esc(draft.id)}', this.value, this)">${esc(draft.text)}</textarea>
-    <div class="draft-meta">拟发送对象：${esc(draft.target)}　·　来源：${esc(draft.source)}</div>
-    <div class="draft-actions">
-      <button class="btn btn-primary btn-sm" onclick="confirmDraft('${esc(draft.id)}')">确认发送</button>
-      <button class="btn btn-sm" onclick="rejectDraft('${esc(draft.id)}')">放弃</button>
-    </div>
-  </div>`;
-}
-
-async function botMessage(question) {
-  const q = question.trim();
-  if (!q || state.busy) return;
-  state.busy = true;
-  state.chatCount++;
-  const body = $('chatBody');
-  body.insertAdjacentHTML('beforeend', `
-    <div class="msg user">
-      <div class="msg-av">${esc(C.brand.bossShort || '总')}</div>
-      <div class="msg-content"><div class="bubble">${esc(q)}</div><div class="msg-time">${now()}</div></div>
-    </div>`);
-  $('chatInput').value = '';
-  scrollChat();
-
-  const resp = await getResponse(q);
-  const steps = ['理解问题意图', '检索本地知识库', '查询业务数据', resp.draft ? '生成可编辑草稿' : '生成回答'];
-  const botId = 'bot-' + Date.now();
-  body.insertAdjacentHTML('beforeend', `
-    <div class="msg bot" id="${botId}">
-      <div class="msg-av">AI</div>
-      <div class="msg-content">
-        <div id="orch-${botId}"></div>
-        <div class="bubble" id="answer-${botId}" style="display:none"></div>
-        <div id="extra-${botId}"></div>
-      </div>
-    </div>`);
-  scrollChat();
-
-  window.FX && FX.orb('thinking');
-  await renderOrchestration($('orch-' + botId), steps);
-  const answerEl = $('answer-' + botId);
-  answerEl.style.display = '';
-  window.FX && FX.orb('speaking');
-  typeText(answerEl, resp.answer, 14, () => {
-    window.FX && FX.orb('idle');
-    let html = renderSourcesHtml(resp.sources);
-    if (resp.draft) {
-      html += renderDraftCardHtml(resp.draft);
-    }
-    html += `<div class="msg-time">${now()}</div>`;
-    $('extra-' + botId).innerHTML = html;
-    renderSession();
-    state.busy = false;
-    scrollChat();
-  });
-}
-
-async function createDraft(rawDraft) {
-  const draft = {
-    id: 'd' + Date.now() + Math.random().toString(36).slice(2, 5),
-    ...rawDraft,
-    origText: rawDraft.text,
-    edited: false,
-  };
-  if (isCloud()) {
-    try {
-      const row = await CloudBridge.addDraft(draft, state.cloudSession);
-      draft.id = String(row.id);
-      draft.cloud = true;
-    } catch (e) {
-      toast('草稿云端保存失败，已退回本地：' + (e.message || ''));
-    }
-  }
-  state.drafts.push(draft);
-  renderPending();
-  return draft;
-}
-
-async function getResponse(q) {
-  const rules = C.assistant.rules || [];
-  const KE = window.KnowledgeEngine;
-
-  // 1. 优先命中带草稿的固定规则（保障演示 L2 闭环语义稳定）
-  for (const rule of rules) {
-    if (rule.draft && (rule.match || []).some(k => q.includes(k))) {
-      const draft = await createDraft(rule.draft);
-      return { answer: rule.answer, sources: rule.sources, draft };
-    }
-  }
-
-  // 2. 动态识别消息中心发件人回复意图，生成可编辑草稿
-  if (KE) {
-    const dynReply = KE.matchDynamicReply(q, C);
-    if (dynReply && dynReply.draft) {
-      const draft = await createDraft(dynReply.draft);
-      return { answer: dynReply.answer, sources: dynReply.sources, draft };
-    }
-  }
-
-  // 3. 若已上传真实文件，优先从真实上传文档检索（RAG）
-  if (KE && state.uploadedDocs.length) {
-    const docHit = KE.searchUploadedDocs(q, state.uploadedDocs);
-    if (docHit.hit) {
-      if (isCloud() && state.cloudModel) {
-        try {
-          const ctx = KE.buildLlmContext(q, C, state.uploadedDocs);
-          const answer = await CloudBridge.chat(state.cloudModel, ctx.systemPrompt, q);
-          return { answer, sources: docHit.sources };
-        } catch (e) { /* 降级到本地检索摘要 */ }
-      }
-      return { answer: docHit.answer, sources: docHit.sources };
-    }
-  }
-
-  // 4. 命中内置问答规则（保留快捷问题演示效果）
-  for (const rule of rules) {
-    if (!rule.draft && (rule.match || []).some(k => q.includes(k))) {
-      return { answer: rule.answer, sources: rule.sources };
-    }
-  }
-
-  // 5. 已登录云端 LLM：携带当前经营数据 + 已上传文件片段进行真问答
-  if (isCloud() && state.cloudModel) {
-    try {
-      const ctx = KE
-        ? KE.buildLlmContext(q, C, state.uploadedDocs)
-        : {
-            systemPrompt: `你是${C.brand.company}老板的数字分身${C.assistant.botName}。用简洁、专业的中文回答，不编造数据。`,
-            sources: [{ label: '云端 LLM · 免密钥调用' }],
-          };
-      const answer = await CloudBridge.chat(state.cloudModel, ctx.systemPrompt, q);
-      return { answer, sources: ctx.sources };
-    } catch (e) {
-      // 云端异常时继续尝试本地动态经营问答
-    }
-  }
-
-  // 6. 本地经营数据动态问答（KPI / 趋势 / 大区 / 审批 / 风险 / 日程 / 消息 / 知识库 / 连接器）
-  if (KE) {
-    const cfgResp = KE.answerFromConfig(q, C);
-    if (cfgResp) return cfgResp;
-  }
-
-  // 7. 兜底提示（附当前已上传文件名提示）
-  const fb = C.assistant.fallback;
-  const uploadTip = state.uploadedDocs.length
-    ? `\n\n您已上传 ${state.uploadedDocs.length} 份文件（${state.uploadedDocs.map(d => d.title).join('、')}），也可以直接问文件里的具体数据、条款或让我总结核心内容。`
-    : '\n\n您也可以点击左下角「📎 传文件」上传 Excel / CSV / PDF / Word，我可以直接基于真实文件回答。';
-  return { answer: fb.answer + uploadTip, sources: fb.sources };
-}
-
+/* ============ 草稿 L2 闸门（WorkBuddy 起草 → 老板在这里或 WorkBuddy 里确认） ============ */
 function updateDraftText(id, val, originEl) {
   const d = state.drafts.find(x => String(x.id) === String(id));
   if (!d) return;
@@ -556,97 +329,58 @@ function updateDraftText(id, val, originEl) {
   });
 }
 
-function confirmDraft(id) {
+async function confirmDraft(id) {
   const idx = state.drafts.findIndex(d => String(d.id) === String(id));
   if (idx < 0) return;
   const d = state.drafts[idx];
   const finalText = (d.text || '').trim();
   if (!finalText) { toast('草稿内容不能为空'); return; }
-  d.text = finalText;
-  const card = $('draft-' + id);
-  if (card) {
-    const editor = card.querySelector('.draft-editor');
-    if (editor) {
-      const box = document.createElement('div');
-      box.className = 'draft-text';
-      box.textContent = finalText;
-      editor.replaceWith(box);
+  if (d.backend) {
+    if (d.edited) { toast('本机草稿暂不支持改字：请在 WorkBuddy 里让它按新措辞重拟'); return; }
+    try {
+      await localFetch(`/api/drafts/${d.backendId}/confirm`, { method: 'POST', body: '{}' });
+    } catch (e) {
+      toast('确认失败：' + (e.message || '本机后端不可用'));
+      return;
     }
-    const hint = card.querySelector('.draft-edit-hint');
-    if (hint) hint.remove();
-    card.querySelector('.draft-actions')?.remove();
-    const label = d.edited ? '已修改并确认发送' : '已确认发送';
-    card.insertAdjacentHTML('beforeend', `<div class="draft-done"><svg width="14" height="14"><use href="#i-check"/></svg>${label} · ${now()}</div>`);
+    await syncRealtimeFromBackend();
+    toast('已确认 · WorkBuddy 会按这版发出，并记入审计');
+    return;
   }
+  d.text = finalText;
   state.drafts.splice(idx, 1);
   state.msgReplies[d.streamIdx ?? 0] = finalText;
   if (d.cloud && isCloud()) {
     CloudBridge.updateDraftStatus(d.id, 'confirmed', finalText).catch(e => toast('草稿状态云端同步失败：' + (e.message || '')));
   }
-  addAudit('发送消息', `收件人：${d.target}${d.edited ? '（已微调措辞）' : ''}`);
+  addAudit('确认草稿', `收件人：${d.target}${d.edited ? '（已微调措辞）' : ''}`);
   renderPending();
   renderStream();
-  // 乐观更新：消息流 + 审计最新条目高亮闪烁
-  const streamReply = $('streamBody').querySelector('.stream-reply.replied:last-of-type');
-  if (streamReply) { streamReply.closest('.stream-item')?.classList.add('flash'); }
   $('auditList').querySelector('.audit-item')?.classList.add('flash');
-  toast(d.edited ? '已按修改后文案发送，并记入审计日志' : '草稿已发送，操作已记入审计日志');
+  toast(d.edited ? '已按修改后文案确认，并记入审计日志' : '草稿已确认，操作已记入审计日志');
 }
 
-function rejectDraft(id) {
+async function rejectDraft(id) {
   const idx = state.drafts.findIndex(d => String(d.id) === String(id));
   if (idx < 0) return;
   const d = state.drafts[idx];
+  if (d.backend) {
+    try {
+      await localFetch(`/api/drafts/${d.backendId}/reject`, { method: 'POST', body: '{}' });
+    } catch (e) {
+      toast('操作失败：' + (e.message || '本机后端不可用'));
+      return;
+    }
+    await syncRealtimeFromBackend();
+    toast('已放弃草稿');
+    return;
+  }
   if (d.cloud && isCloud()) {
     CloudBridge.updateDraftStatus(d.id, 'rejected').catch(e => toast('草稿状态云端同步失败：' + (e.message || '')));
   }
   state.drafts.splice(idx, 1);
-  const card = $('draft-' + id);
-  if (card) {
-    const editor = card.querySelector('.draft-editor');
-    if (editor) {
-      const box = document.createElement('div');
-      box.className = 'draft-text';
-      box.textContent = d.text;
-      editor.replaceWith(box);
-    }
-    card.querySelector('.draft-actions')?.remove();
-    card.insertAdjacentHTML('beforeend', `<div style="font-size:11.5px;color:var(--text-3);margin-top:9px">已放弃该草稿</div>`);
-  }
   renderPending();
   toast('已放弃草稿');
-}
-
-function scrollChat() {
-  const b = $('chatBody');
-  b.scrollTop = b.scrollHeight;
-}
-
-function renderSession() {
-  $('sessionStats').innerHTML = `
-    <div class="stat-line"><span>提问轮次</span><span>${state.chatCount}</span></div>
-    <div class="stat-line"><span>已执行动作</span><span>${state.executedCount}</span></div>
-    <div class="stat-line"><span>待确认草稿</span><span>${state.drafts.length}</span></div>`;
-  $('permList').innerHTML = DATA.permList.map(p => `
-    <div class="perm-item"><svg class="perm-check" width="15" height="15"><use href="#i-check"/></svg>${p}</div>`).join('');
-  renderEfficiency();
-}
-
-/* 提效测算：按实际提问轮次累计节省，另给日均/月均预估 */
-function renderEfficiency() {
-  const e = C.efficiency;
-  if (!e) { $('efficiencyCard').style.display = 'none'; return; }
-  const perSave = Math.max(0, e.manualMinutes - e.botMinutes);
-  const saved = state.chatCount * perSave;
-  const daySave = e.dailyQuestions * perSave;
-  const monthSave = daySave * 22;
-  const fmt = m => m >= 60 ? `${(m / 60).toFixed(1)} 小时` : `${m} 分钟`;
-  $('efficiencyBox').innerHTML = `
-    <div class="stat-line"><span>本次已节省</span><span style="color:var(--up)">${fmt(saved)}</span></div>
-    <div class="stat-line"><span>单次耗时（人工→分身）</span><span>${e.manualMinutes}→${e.botMinutes} 分钟</span></div>
-    <div class="stat-line"><span>按日均 ${e.dailyQuestions} 次估算</span><span>每日省 ${fmt(daySave)}</span></div>
-    <div class="stat-line"><span>每月（22 工作日）</span><span style="color:var(--up)">${fmt(monthSave)}</span></div>
-    <div style="font-size:10.5px;color:var(--text-3);line-height:1.6;margin-top:10px">${e.note}</div>`;
 }
 
 /* ============ 知识库与本地文件解析 ============ */
@@ -696,30 +430,10 @@ function renderDocs() {
   }).join('') : `<div class="empty-hint" style="grid-column:1/-1">没有匹配的文档</div>`;
 }
 
-function renderChatFilesBar() {
-  const bar = $('chatFilesBar');
-  if (!bar) return;
-  if (!state.uploadedDocs.length) {
-    bar.style.display = 'none';
-    bar.innerHTML = '';
-    return;
-  }
-  bar.style.display = 'flex';
-  bar.innerHTML = `<span class="chat-files-label">已载入真实文件：</span>` +
-    state.uploadedDocs.map(d => {
-      const safeId = esc(d.id).replace(/'/g, '&#39;');
-      return `<span class="file-pill">
-        <span class="file-pill-name" title="${esc(d.title)}" onclick="openDocModal('${safeId}')">${esc(d.title)}</span>
-        <button class="file-pill-x" type="button" title="移除" onclick="deleteUploadedDoc('${safeId}')">&times;</button>
-      </span>`;
-    }).join('');
-}
-
 function deleteUploadedDoc(id) {
   if (!window.KnowledgeEngine) return;
   state.uploadedDocs = KnowledgeEngine.removeUploadedDoc(id, state.uploadedDocs);
   renderKB();
-  renderChatFilesBar();
   toast('已移除上传文档');
 }
 
@@ -727,23 +441,20 @@ function clearAllUploadedDocs() {
   if (!window.KnowledgeEngine || !state.uploadedDocs.length) return;
   state.uploadedDocs = KnowledgeEngine.clearUploadedDocs();
   renderKB();
-  renderChatFilesBar();
   toast('已清空所有上传文档');
 }
 
-function triggerFileUpload(fromChat) {
-  state.uploadFromChat = !!fromChat;
+function triggerFileUpload() {
   const input = $('globalFileInput');
   if (!input) return;
   input.value = '';
   input.click();
 }
 
-async function handleFilesSelected(fileList, fromChat) {
+async function handleFilesSelected(fileList) {
   if (!fileList || !fileList.length || !window.KnowledgeEngine) return;
-  const files = Array.from(fileList);
   const added = [];
-  for (const file of files) {
+  for (const file of Array.from(fileList)) {
     try {
       const doc = await KnowledgeEngine.parseFile(file);
       state.uploadedDocs = [doc, ...state.uploadedDocs.filter(d => d.title !== doc.title)];
@@ -756,47 +467,11 @@ async function handleFilesSelected(fileList, fromChat) {
   if (!added.length) return;
   const saved = KnowledgeEngine.saveUploadedDocs(state.uploadedDocs);
   renderKB();
-  renderChatFilesBar();
   if (!saved.ok) toast(saved.reason);
-  else toast(`已解析 ${added.length} 份文件，可直接向分身提问`);
-
-  if (fromChat) {
-    const body = $('chatBody');
-    const first = added[0];
-    const q1 = `总结《${first.title}》的核心内容`;
-    const q2 = first.tableSummary
-      ? `统计《${first.title}》里的汇总数据与关键指标`
-      : `找出《${first.title}》里的关键数字或风险点`;
-    body.insertAdjacentHTML('beforeend', `
-      <div class="msg bot">
-        <div class="msg-av">AI</div>
-        <div class="msg-content">
-          <div class="bubble">已在本机完成 ${added.map(d => `《${esc(d.title)}》`).join('、')} 的解析（${esc(first.desc)}）。您可以直接提问，或点下面问题快速验证：</div>
-          <div class="quick-q" style="padding:8px 0 0">
-            <button onclick="quickAsk('${esc(q1).replace(/'/g, '&#39;')}')">${esc(q1)}</button>
-            <button onclick="quickAsk('${esc(q2).replace(/'/g, '&#39;')}')">${esc(q2)}</button>
-          </div>
-          <div class="msg-time">${now()}</div>
-        </div>
-      </div>`);
-    scrollChat();
-  }
+  else toast(`已在本机解析 ${added.length} 份文件，点卡片可预览原文`);
 }
 
 /* ---------- 文档原文与来源溯源弹窗 ---------- */
-function openSourceModal(regKey) {
-  const src = state.sourceRegistry[regKey];
-  if (!src) return;
-  if (src.docId) {
-    openDocModal(src.docId, src.loc, src.excerpt, src.label);
-    return;
-  }
-  $('docModalTitle').textContent = src.label || '检索来源详情';
-  $('docModalMeta').textContent = '实时业务数据引用';
-  $('docModalBody').innerHTML = `<div class="doc-chunk highlight"><div class="doc-chunk-loc">引用依据</div><div class="doc-chunk-text">${esc(src.excerpt || src.label)}</div></div>`;
-  $('docModalOverlay').classList.add('open');
-}
-
 function openDocModal(docId, highlightLoc, fallbackExcerpt, fallbackTitle) {
   let doc = state.uploadedDocs.find(d => d.id === docId);
   if (!doc && String(docId).startsWith('builtin::')) {
@@ -863,7 +538,7 @@ function renderStream() {
         <div style="font-size:10.5px;color:var(--text-3);margin-top:6px">来源：${esc(m.source)}</div>
         ${reply
           ? `<div class="stream-reply replied"><div class="reply-label">已发送回复 · ${now()}</div>${esc(reply)}</div>`
-          : `<div class="stream-msg-actions"><button class="btn btn-sm" type="button" onclick="draftReplyForMessage(${i})">让分身拟回复</button></div>`}
+          : `<div class="stream-msg-actions"><button class="btn btn-sm" type="button" onclick="draftReplyForMessage(${i})">复制给 WorkBuddy 拟回复</button></div>`}
       </div>
     </div>`;
   }).join('');
@@ -877,8 +552,7 @@ function draftReplyForMessage(idx) {
   const m = DATA.stream[idx];
   if (!m) return;
   const pureName = m.name.replace(/（.*?）/g, '').trim();
-  goView('assistant');
-  botMessage(`帮我回复${pureName}的消息`);
+  askInWorkBuddy(`帮我起草回复${pureName}的消息：「${m.text}」，先出草稿给我确认`);
 }
 
 function renderPending() {
@@ -886,7 +560,7 @@ function renderPending() {
   renderLiveStatus();
   renderProactiveQueue();
   if (!state.drafts.length) {
-    el.innerHTML = `<div class="empty-hint">暂无待确认草稿<br><span style="font-size:11px">在数字分身中提出涉及对外动作的请求后会生成草稿</span></div>`;
+    el.innerHTML = `<div class="empty-hint">暂无待确认草稿<br><span style="font-size:11px">WorkBuddy 起草的对外内容会先停在这里，等您确认</span></div>`;
     return;
   }
   el.innerHTML = state.drafts.map(d => `
@@ -902,7 +576,9 @@ function renderPending() {
 }
 
 /* ============ Cole 主动关注队列 + 本地后端实时联动 ============ */
-const LOCAL_API_BASE = 'http://127.0.0.1:8000';
+/* 由后端直接托管时（一键安装默认）走同源；单独开静态页时连本机 8000 端口 */
+const LOCAL_API_BASE = window.LOCAL_API_BASE
+  || (/^https?:$/.test(location.protocol) && location.port === '8000' ? location.origin : 'http://127.0.0.1:8000');
 
 async function localFetch(path, options = {}, timeoutMs = 1800) {
   const ctrl = new AbortController();
@@ -919,38 +595,79 @@ async function localFetch(path, options = {}, timeoutMs = 1800) {
 }
 
 async function tryConnectLocalBackend() {
+  const tenant = state.presetKey || 'default';
   try {
     await localFetch('/health', {}, 1000);
-    const loginRes = await localFetch('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({ username: 'admin', password: 'admin123', tenant: state.presetKey === 'retail' ? 'retail' : 'default' }),
-    }, 1500);
+    let loginRes = null;
+    try {
+      // 一键安装后密码是随机的：本机页面用免密本机会话拿令牌（后端只认本机回环 + 本机页面）
+      // 老板没手动切过模板时不指定租户，由后端用安装时选的租户（WECHAT_TENANT）
+      const body = state.presetChosen ? { tenant } : {};
+      loginRes = await localFetch('/api/auth/local-session', { method: 'POST', body: JSON.stringify(body) }, 1500);
+    } catch (e) {
+      // 老版本后端 / 关闭了本机会话：退回演示账号
+      loginRes = await localFetch('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ username: 'admin', password: 'admin123', tenant }),
+      }, 1500);
+    }
     state.localApiToken = loginRes.access_token;
+    state.localUser = loginRes.user || null;
     state.localBackendReady = true;
+    const slug = state.localUser && state.localUser.tenant;
+    if (!state.presetChosen && slug && slug !== state.presetKey && presetConfigs()[slug]) {
+      switchPreset(slug, { auto: true });  // 会重新走一遍连接
+      return;
+    }
     await syncRealtimeFromBackend();
   } catch (e) {
     state.localBackendReady = false;
+    state.localApiToken = null;
   }
   renderRealtimeBar();
   renderProactiveQueue();
+  window.Live && Live.onBackend(state.localBackendReady);
+}
+
+function fmtClock(iso) {
+  const d = new Date(String(iso).endsWith('Z') || /[+-]\d\d:\d\d$/.test(iso) ? iso : iso + 'Z');
+  return isNaN(d) ? '' : `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 async function syncRealtimeFromBackend() {
   if (!state.localBackendReady) return;
   try {
-    const [st, items] = await Promise.all([
+    const [st, items, drafts, audit] = await Promise.all([
       localFetch('/api/realtime/status'),
       localFetch('/api/realtime/proactive?status=open'),
+      localFetch('/api/drafts').catch(() => null),
+      localFetch('/api/audit').catch(() => null),
     ]);
     if (st.funnel) state.funnel = st.funnel;
     if (st.policy && st.policy.mode) state.proactiveMode = st.policy.mode;
     state.proactiveItems = Array.isArray(items) ? items : [];
+    if (Array.isArray(drafts)) {
+      const mine = drafts.map(d => ({
+        id: 'b' + d.id, backendId: d.id, backend: true, text: d.text, origText: d.text, edited: false,
+        target: d.target, source: 'WorkBuddy · 本机', created_at: d.created_at,
+      }));
+      const keepEdits = new Map(state.drafts.filter(d => d.backend).map(d => [d.id, d]));
+      mine.forEach(d => { const old = keepEdits.get(d.id); if (old && old.edited) { d.text = old.text; d.edited = true; } });
+      state.drafts = [...mine, ...state.drafts.filter(d => !d.backend)];
+      renderPending();
+    }
+    if (Array.isArray(audit)) {
+      state.audit = audit.map(a => ({ action: a.action, detail: a.detail || '', time: fmtClock(a.created_at), actor: a.actor_name }));
+      renderAudit();
+    }
+    window.Live && Live.applyStatus(st);
     renderRealtimeBar();
     renderProactiveQueue();
     renderLiveStatus();
   } catch (e) {
     state.localBackendReady = false;
     renderRealtimeBar();
+    window.Live && Live.onBackend(false);
   }
 }
 
@@ -1256,7 +973,7 @@ function renderAudit() {
   $('auditList').innerHTML = state.audit.map(a => `
     <div class="audit-item">
       <div class="audit-icon"><svg width="14" height="14"><use href="#i-check"/></svg></div>
-      <div><div class="audit-text"><b style="font-weight:500">${a.action}</b> · ${a.detail}</div><div class="audit-time">${a.time} · 经老板确认后执行</div></div>
+      <div><div class="audit-text"><b style="font-weight:500">${esc(a.action)}</b> · ${esc(a.detail)}</div><div class="audit-time">${esc(a.time)} · ${esc(a.actor || '工作台')}</div></div>
     </div>`).join('');
 }
 
@@ -1273,8 +990,6 @@ function applyBrand() {
   $('dashboardDesc').textContent = b.dashboardDesc;
   const av = $('bossAvatar') || document.querySelector('.avatar');
   if (av) av.textContent = b.bossShort;
-  $('botHeadTitle').textContent = `分身 · ${C.assistant.botName}`;
-  $('botHeadSub').textContent = C.assistant.botHeadSub;
 }
 
 function renderLiveStatus() {
@@ -1288,8 +1003,8 @@ function renderLiveStatus() {
 }
 
 function initTheme() {
-  let saved = 'light';
-  try { saved = localStorage.getItem('boss_workbench_theme') || 'light'; } catch (e) {}
+  let saved = 'dark';
+  try { saved = localStorage.getItem('boss_workbench_theme') || 'dark'; } catch (e) {}
   applyTheme(saved, false);
 }
 
@@ -1309,15 +1024,18 @@ function toggleTheme() {
   else run();
 }
 
-function switchPreset(key) {
-  const nextCfg = key === 'retail' ? window.PRESET_RETAIL : window.PRESET_DEFAULT;
+const presetConfigs = () => ({ default: window.PRESET_DEFAULT, retail: window.PRESET_RETAIL, chairman: window.PRESET_CHAIRMAN });
+
+/* auto=true：连上本机后端后，按后端租户自动套用对应模板（不记审计、不提示，也不算老板手动选过） */
+function switchPreset(key, { auto = false } = {}) {
+  const nextCfg = presetConfigs()[key];
   if (!nextCfg) { toast('未找到目标行业配置模板'); return; }
+  if (!auto) state.presetChosen = true;
   state.presetKey = key;
   C = window.CONFIG = nextCfg;
   syncDataFromConfig();
   state.drafts = [];
   state.msgReplies = {};
-  state.chatCount = 0;
   state.kbFilter = '全部';
   state.kbQuery = '';
   if ($('kbSearch')) $('kbSearch').value = '';
@@ -1333,23 +1051,13 @@ function switchPreset(key) {
   renderChart();
   renderProgress();
   renderActionCards();
-  renderSession();
   renderKB();
-  renderChatFilesBar();
   renderStream();
   renderPending();
   renderSources();
   renderConnectors();
+  window.Live && Live.reset();
 
-  $('quickQs').innerHTML = DATA.quickQs.map((q, i) => `<button onclick="quickAsk(DATA.quickQs[${i}])">${esc(q)}</button>`).join('');
-  $('chatBody').innerHTML = `
-    <div class="msg bot">
-      <div class="msg-av">AI</div>
-      <div class="msg-content">
-        <div class="bubble">${esc(C.assistant.welcome)}</div>
-        <div class="msg-time">${now()}</div>
-      </div>
-    </div>`;
   const activeNav = document.querySelector('.nav-item.active');
   if (activeNav) {
     const v = activeNav.dataset.view;
@@ -1358,83 +1066,31 @@ function switchPreset(key) {
       $('pageMeta').textContent = viewTitles[v][1];
     }
   }
-  addAudit('切换行业模板', `${C.brand.company}（零代码配置化切换）`);
-  toast(`已切换至「${C.brand.company}」行业模板（代码一行未改）`);
+  if (!auto) {
+    addAudit('切换行业模板', `${C.brand.company}（零代码配置化切换）`);
+    toast(`已切换至「${C.brand.company}」行业模板（代码一行未改）`);
+  }
   tryConnectLocalBackend();
-}
-
-let activeRecognition = null;
-function toggleVoiceInput(inputId, btnEl, autoSubmit) {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    toast('当前浏览器不支持原生语音识别，请使用最新版 Chrome / Edge 或直接打字提问');
-    return;
-  }
-  if (activeRecognition) {
-    try { activeRecognition.stop(); } catch (e) {}
-    activeRecognition = null;
-    document.querySelectorAll('.chat-voice-btn').forEach(b => b.classList.remove('recording'));
-    return;
-  }
-  const rec = new SR();
-  rec.lang = 'zh-CN';
-  rec.interimResults = true;
-  rec.maxAlternatives = 1;
-  activeRecognition = rec;
-  if (btnEl) btnEl.classList.add('recording');
-  toast('请开始说话，说完自动识别…');
-
-  let finalTranscript = '';
-  rec.onresult = (event) => {
-    let interim = '';
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const text = event.results[i][0].transcript;
-      if (event.results[i].isFinal) finalTranscript += text;
-      else interim += text;
-    }
-    const input = $(inputId);
-    if (input) input.value = (finalTranscript || interim).trim();
-  };
-  rec.onerror = (event) => {
-    toast('语音识别提示：' + (event.error === 'not-allowed' ? '请允许麦克风权限' : event.error));
-  };
-  rec.onend = () => {
-    activeRecognition = null;
-    if (btnEl) btnEl.classList.remove('recording');
-    const input = $(inputId);
-    const txt = (input && input.value || '').trim();
-    if (autoSubmit && txt) {
-      if (inputId === 'dashAskInput') $('dashAskBtn')?.click();
-      else botMessage(txt);
-    }
-  };
-  try {
-    rec.start();
-  } catch (e) {
-    activeRecognition = null;
-    if (btnEl) btnEl.classList.remove('recording');
-    toast('无法启动语音识别：' + (e.message || ''));
-  }
 }
 
 /* ============ 全局命令面板（Ctrl/⌘ + K） ============ */
 function getCmdkCommands() {
   return [
-    { group: '导航', label: '总览驾驶舱', hint: '一屏看清经营', icon: '#i-grid', run: () => goView('dashboard') },
-    { group: '导航', label: '数字分身', hint: '自然语言提问', icon: '#i-bot', run: () => goView('assistant') },
-    { group: '导航', label: '本地知识库', hint: '检索文档与来源', icon: '#i-book', run: () => goView('knowledge') },
-    { group: '导航', label: '消息中心', hint: '企微 / 微信消息流', icon: '#i-msg', run: () => goView('messages') },
+    { group: '导航', label: '总览驾驶舱', hint: '实时中枢 + 经营一屏', icon: '#i-grid', run: () => goView('dashboard') },
+    { group: '导航', label: '消息中心', hint: '主动关注 / 待确认草稿', icon: '#i-msg', run: () => goView('messages') },
+    { group: '导航', label: '本地知识库', hint: '浏览文档与原文', icon: '#i-book', run: () => goView('knowledge') },
     { group: '导航', label: '数据接入', hint: '数据源与字段映射', icon: '#i-database', run: () => goView('sources') },
     { group: '导航', label: '业务连接器', hint: '系统与渠道接入', icon: '#i-plug', run: () => goView('connectors') },
     { group: '导航', label: '审计留痕', hint: '全量操作记录', icon: '#i-shield', run: () => goView('audit') },
-    ...DATA.quickQs.map(q => ({ group: '快捷提问', label: q, hint: '向分身提问', icon: '#i-bot', run: () => { goView('assistant'); botMessage(q); } })),
-    { group: '操作', label: '上传真实文档 / 报表', hint: '支持 PDF / Word / Excel / CSV', icon: '#i-book', run: () => { goView('assistant'); triggerFileUpload(true); } },
-    { group: '操作', label: '切换暗夜投影 / 浅色模式', hint: '高管会议室大屏模式', icon: '#i-grid', run: () => toggleTheme() },
+    { group: '实时中枢', label: '开 / 关隐私遮罩', hint: '投屏时遮住消息正文', icon: '#i-shield', run: () => { goView('dashboard'); window.Live && Live.togglePrivacy(); } },
+    { group: '实时中枢', label: '去处理待拍板事项', hint: '主动关注 + 草稿', icon: '#i-check', run: () => goView('messages') },
+    { group: '操作', label: '上传真实文档 / 报表', hint: '本机解析，可预览原文', icon: '#i-book', run: () => { goView('knowledge'); triggerFileUpload(); } },
+    { group: '操作', label: '切换暗夜投影 / 浅色模式', hint: '会议室大屏模式', icon: '#i-grid', run: () => toggleTheme() },
     { group: '操作', label: '重播开场动画', hint: '演示开场用', icon: '#i-grid', run: () => { goView('dashboard'); window.FX && FX.boot(true); } },
     { group: '操作', label: '切换行业：制造标品（卓越公司）', hint: '零代码切配置', icon: '#i-database', run: () => switchPreset('default') },
     { group: '操作', label: '切换行业：连锁零售（悦生活）', hint: '零代码切配置', icon: '#i-database', run: () => switchPreset('retail') },
-    { group: '操作', label: '打开本地知识库搜索', hint: '聚焦搜索框', icon: '#i-search', run: () => { goView('knowledge'); $('kbSearch').focus(); } },
-    { group: '操作', label: '查看待确认草稿', hint: '跳转消息中心', icon: '#i-check', run: () => goView('messages') }
+    { group: '操作', label: '切换行业：地产矿业·商会（鼎岳集团）', hint: '零代码切配置', icon: '#i-database', run: () => switchPreset('chairman') },
+    { group: '操作', label: '打开本地知识库搜索', hint: '聚焦搜索框', icon: '#i-search', run: () => { goView('knowledge'); $('kbSearch').focus(); } }
   ];
 }
 let cmdkIndex = 0;
@@ -1486,6 +1142,8 @@ function runCmd(i) {
 /* ============ 初始化 ============ */
 function init() {
   initTheme();
+  // 一键安装模式（后端同源打开）：模板由安装时选定、页面自动跟随本机租户，不显示行业切换
+  if (window.BOSS_SERVED_BY_BACKEND) document.body.classList.add('installed-mode');
   if (window.KnowledgeEngine) {
     state.uploadedDocs = KnowledgeEngine.loadUploadedDocs();
   }
@@ -1496,9 +1154,7 @@ function init() {
   renderChart();
   renderProgress();
   renderActionCards();
-  renderSession();
   renderKB();
-  renderChatFilesBar();
   renderStream();
   renderPending();
   renderLiveStatus();
@@ -1508,11 +1164,7 @@ function init() {
   renderConnectors();
   renderAudit();
 
-  $('quickQs').innerHTML = DATA.quickQs.map((q, i) => `<button onclick="quickAsk(DATA.quickQs[${i}])">${q}</button>`).join('');
-  $('sendBtn').addEventListener('click', () => botMessage($('chatInput').value));
-  $('chatInput').addEventListener('keydown', e => { if (e.key === 'Enter') botMessage($('chatInput').value); });
   $('kbSearch').addEventListener('input', e => { state.kbQuery = e.target.value; renderDocs(); });
-  $('voiceBtn')?.addEventListener('click', () => toggleVoiceInput('chatInput', $('voiceBtn'), true));
   $('themeToggleBtn')?.addEventListener('click', toggleTheme);
   $('liveStatusPill')?.addEventListener('click', () => {
     const openProactive = (state.proactiveItems || []).some(x => x.status === 'open');
@@ -1530,22 +1182,21 @@ function init() {
     btn.addEventListener('click', () => setTrendPeriod(btn.dataset.period));
   });
 
-  // 上传交互（聊天区上传 + 知识库拖拽/选择 + 清空）
-  $('chatUploadBtn')?.addEventListener('click', () => triggerFileUpload(true));
-  $('kbUploadBtn')?.addEventListener('click', e => { e.stopPropagation(); triggerFileUpload(false); });
+  // 上传交互（知识库拖拽/选择 + 清空）
+  $('kbUploadBtn')?.addEventListener('click', e => { e.stopPropagation(); triggerFileUpload(); });
   $('kbClearUploadsBtn')?.addEventListener('click', e => { e.stopPropagation(); clearAllUploadedDocs(); });
   $('globalFileInput')?.addEventListener('change', e => {
-    handleFilesSelected(e.target.files, state.uploadFromChat);
+    handleFilesSelected(e.target.files);
   });
   const dropZone = $('kbUploadZone');
   if (dropZone) {
-    dropZone.addEventListener('click', () => triggerFileUpload(false));
+    dropZone.addEventListener('click', () => triggerFileUpload());
     dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
     dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
     dropZone.addEventListener('drop', e => {
       e.preventDefault();
       dropZone.classList.remove('dragover');
-      handleFilesSelected(e.dataTransfer?.files, false);
+      handleFilesSelected(e.dataTransfer?.files);
     });
   }
 
@@ -1567,30 +1218,13 @@ function init() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdk(); }
     else if (e.key === 'Escape' && $('docModalOverlay')?.classList.contains('open')) closeDocModal();
     else if (e.key === 'Escape' && $('cmdkOverlay').classList.contains('open')) closeCmdk();
-    // 数字键 1-9 快速触发当前视图快捷问题（仅在非输入态）
-    const active = document.activeElement;
-    const isTyping = active && (['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) || active.isContentEditable);
-    if (/^[1-9]$/.test(e.key) && !isTyping) {
-      const q = DATA.quickQs[+e.key - 1];
-      if (q) { goView('assistant'); botMessage(q); }
-    }
   });
-  tryConnectLocalBackend();
+  window.Live && Live.init();
+  state.localConnecting = tryConnectLocalBackend();
   initCloud();
-
-  // 初始欢迎消息（来自配置）
-  $('chatBody').innerHTML = `
-    <div class="msg bot">
-      <div class="msg-av">AI</div>
-      <div class="msg-content">
-        <div class="bubble">${C.assistant.welcome}</div>
-        <div class="msg-time">${now()}</div>
-      </div>
-    </div>`;
 
   window.FX && FX.boot();
 }
-function quickAsk(q) { botMessage(q); }
 
 /* ============ 云服务接入 ============ */
 function setLoginHint(msg, isErr) {
@@ -1621,7 +1255,7 @@ async function enterCloud(session) {
       time: new Date(a.created_at).toTimeString().slice(0, 5),
     }));
     state.executedCount = audit.length;
-    renderPending(); renderStream(); renderAudit(); renderSession();
+    renderPending(); renderStream(); renderAudit();
   } catch (e) {
     toast('云端数据读取失败：' + (e.message || ''));
   }
@@ -1629,7 +1263,7 @@ async function enterCloud(session) {
   if (overlay) overlay.classList.add('hidden');
   const badge = $('cloudBadge');
   if (badge) badge.style.display = '';
-  toast('已登录，云端分身与持久化已启用');
+  toast('已登录，草稿与审计已云端保存');
 }
 
 async function initCloud() {
@@ -1646,6 +1280,10 @@ async function initCloud() {
   let session = null;
   try { session = await CloudBridge.getSession(); } catch (e) { session = null; }
   if (session) { await enterCloud(session); return; }
+
+  // 一键安装的本机版：数据已经存在本机后端，不弹云端登录；只有纯静态托管（没有本机后端）时才提示登录
+  try { await state.localConnecting; } catch (e) {}
+  if (!state.localBackendReady) $('loginOverlay')?.classList.remove('hidden');
 
   // 绑定登录交互
   $('sendCodeBtn').addEventListener('click', async () => {

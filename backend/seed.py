@@ -3,10 +3,14 @@
 用法：
   python seed.py                 # 导入 config.js（制造业主客户）
   python seed.py retail          # 导入 config.retail.example.js
+  python seed.py chairman        # 导入 config.chairman.example.js（地产矿业 · 商会）
   python seed.py --reset         # 先清空再导入
 
-创建默认老板账号：admin / admin123
+创建老板账号 admin，密码取环境变量 ADMIN_PASSWORD（一键安装时随机生成），没设时为演示密码 admin123。
+租户已存在且 admin 仍是演示密码时，设置了 ADMIN_PASSWORD 会把它换成新密码（不改动其他数据）。
+找 node：环境变量 NODE_BIN，没设时用 PATH 里的 node。
 """
+import os
 import sys
 import json
 import subprocess
@@ -14,17 +18,26 @@ from pathlib import Path
 
 from app.database import SessionLocal, engine
 from app import models
-from app.security import hash_password
+from app.security import hash_password, verify_password
 
 ROOT = Path(__file__).resolve().parent.parent
+DEMO_PASSWORD = "admin123"
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD") or DEMO_PASSWORD
+NODE_BIN = os.environ.get("NODE_BIN") or "node"
+
+
+PRESET_FILES = {
+    "retail": "config.retail.example.js",
+    "chairman": "config.chairman.example.js",
+}
 
 
 def load_config(which: str = "main") -> dict:
-    filename = "config.retail.example.js" if which == "retail" else "config.js"
+    filename = PRESET_FILES.get(which, "config.js")
     src = (ROOT / filename).read_text(encoding="utf-8")
     # 用 node 执行 config.js（它挂到 window.CONFIG），导出 JSON
     script = f"global.window={{}};{src};process.stdout.write(JSON.stringify(global.window.CONFIG));"
-    out = subprocess.check_output(["node", "-e", script], cwd=str(ROOT))
+    out = subprocess.check_output([NODE_BIN, "-e", script], cwd=str(ROOT))
     return json.loads(out)
 
 
@@ -32,7 +45,7 @@ def seed(which: str = "main", reset: bool = False):
     models.Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     cfg = load_config(which)
-    slug = "retail" if which == "retail" else "default"
+    slug = which if which in PRESET_FILES else "default"
 
     try:
         if reset:
@@ -44,7 +57,14 @@ def seed(which: str = "main", reset: bool = False):
 
         exists = db.query(models.Tenant).filter(models.Tenant.slug == slug).first()
         if exists:
-            print(f"租户 {slug} 已存在，跳过（如需重建加 --reset）")
+            admin = db.query(models.User).filter(models.User.tenant_id == exists.id,
+                                                 models.User.username == "admin").first()
+            if admin and ADMIN_PASSWORD != DEMO_PASSWORD and verify_password(DEMO_PASSWORD, admin.password_hash):
+                admin.password_hash = hash_password(ADMIN_PASSWORD)
+                db.commit()
+                print(f"租户 {slug} 已存在：admin 的演示密码已换成 ADMIN_PASSWORD")
+            else:
+                print(f"租户 {slug} 已存在，跳过（如需重建加 --reset）")
             return
 
         tenant = models.Tenant(
@@ -57,7 +77,7 @@ def seed(which: str = "main", reset: bool = False):
 
         db.add(models.User(
             tenant_id=tenant.id, username="admin", display_name=cfg["brand"]["boss"],
-            password_hash=hash_password("admin123"), role="boss",
+            password_hash=hash_password(ADMIN_PASSWORD), role="boss",
         ))
 
         # KPI
@@ -113,7 +133,8 @@ def seed(which: str = "main", reset: bool = False):
             ))
 
         db.commit()
-        print(f"种子完成：租户={tenant.name}({slug}) 账号=admin/admin123 "
+        pwd_note = "admin123（演示密码）" if ADMIN_PASSWORD == DEMO_PASSWORD else "见 ADMIN_PASSWORD"
+        print(f"种子完成：租户={tenant.name}({slug}) 账号=admin 密码={pwd_note} "
               f"KPI={len(cfg['metrics']['kpis'])} 文档={len(cfg['knowledge']['docs'])} "
               f"消息={len(msg_objs)}")
     finally:
@@ -121,6 +142,6 @@ def seed(which: str = "main", reset: bool = False):
 
 
 if __name__ == "__main__":
-    which = "retail" if "retail" in sys.argv else "main"
+    which = next((a for a in sys.argv[1:] if a in PRESET_FILES), "main")
     reset = "--reset" in sys.argv
     seed(which, reset)

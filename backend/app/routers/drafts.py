@@ -1,6 +1,6 @@
-"""草稿 L2 确认闭环：列出待确认 / 确认发送 / 放弃。
+"""草稿 L2 确认闭环：新建待确认 / 列出待确认 / 确认发送 / 放弃。
 
-这是安全闸门：只有 confirm 才会更新消息流并写审计。
+这是安全闸门：新建只进待确认队列，只有 confirm 才会更新消息流。
 """
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import User, Draft, Message
 from ..deps import get_current_user, write_audit
-from ..schemas import DraftSimpleOut, ActionOut
+from ..schemas import DraftSimpleOut, DraftCreateIn, DraftOut, ActionOut
 
 router = APIRouter(tags=["drafts"])
 
@@ -24,6 +24,30 @@ def list_drafts(db: Session = Depends(get_db), current: User = Depends(get_curre
         Draft.status == "pending",
     ).order_by(Draft.created_at.desc()).all()
     return [_out(d) for d in rows]
+
+
+@router.post("/drafts", response_model=DraftOut, status_code=201)
+def create_draft(payload: DraftCreateIn, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    """外部 Agent 写好的对外内容进入待确认队列。只建草稿，不发送。"""
+    text = payload.text.strip()
+    target = payload.target.strip()
+    if not text or not target:
+        raise HTTPException(status_code=422, detail="草稿内容和收件人不能为空")
+    if payload.message_id is not None:
+        msg = db.query(Message).filter(Message.id == payload.message_id, Message.tenant_id == current.tenant_id).first()
+        if not msg:
+            raise HTTPException(status_code=404, detail="关联消息不存在")
+
+    d = Draft(
+        tenant_id=current.tenant_id, text=text, target=target, source=payload.source,
+        status="pending", message_id=payload.message_id, created_by=current.id,
+    )
+    db.add(d)
+    db.flush()
+    write_audit(db, current.tenant_id, current, "生成草稿", f"对象：{target}（待确认，未发送）")
+    db.commit()
+    db.refresh(d)
+    return DraftOut(id=d.id, text=d.text, target=d.target, source=d.source, status=d.status, created_at=d.created_at)
 
 
 @router.post("/drafts/{draft_id}/confirm", response_model=ActionOut)

@@ -23,7 +23,9 @@ from ..proactive_triage import (
     triage_incoming_message,
 )
 from ..wechat_realtime.db_detector import detect_wechat_db_storage
+from ..config import settings
 from ..wechat_realtime.monitor import WECHAT_MONITOR
+from .wechat import handle_self_sent
 
 router = APIRouter(tags=["realtime"])
 
@@ -32,7 +34,7 @@ class StartRealtimeIn(BaseModel):
     mode: str = "encrypted_db_storage"  # encrypted_db_storage | decrypted_dir
     path: str = Field(min_length=1)
     key_hex: str = ""
-    interval_sec: float = 2.0
+    interval_sec: float = 0.3
 
 
 class PolicyUpdateIn(BaseModel):
@@ -68,14 +70,66 @@ def _item_out(it: models.ProactiveItem) -> dict[str, Any]:
     }
 
 
-def _on_realtime_messages(tenant_id: int, msgs: list[dict[str, Any]]):
+def _verdict(res: dict[str, Any]) -> dict[str, Any]:
+    """研判结果 → 可放进实时事件的精简结论（工作台实时流据此显示「滤除 / 归档 / 主动关注」）。"""
+    out: dict[str, Any] = {"outcome": res.get("outcome", "")}
+    if res.get("reason"):
+        out["reason"] = res["reason"]
+    item = res.get("item")
+    if item is not None:
+        out.update({"item_id": item.id, "priority": item.priority, "category": item.category, "reason": item.reason})
+    elif res.get("item_id"):
+        out["item_id"] = res["item_id"]
+    return out
+
+
+def _on_realtime_messages(tenant_id: int, msgs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """收到的消息交给 Cole 研判；老板自己发出的消息用来自动关闭对应会话的提醒。
+
+    返回 {消息 id: 研判结论}，监听器把它附在实时事件里。
+    """
+    verdicts: dict[str, dict[str, Any]] = {}
+    incoming = [m for m in msgs if not m.get("is_self")]
+    if incoming:
+        db = SessionLocal()
+        try:
+            for m in incoming:
+                verdicts[m["id"]] = _verdict(triage_incoming_message(db, tenant_id, m))
+            db.commit()
+        except Exception:
+            db.rollback()
+            verdicts = {}
+        finally:
+            db.close()
+    try:
+        handle_self_sent(tenant_id, msgs)
+    except Exception:
+        pass
+    return verdicts
+
+
+def autostart_from_settings() -> dict[str, Any] | None:
+    """backend/.env 里配置了 WECHAT_DB_STORAGE 时，后端一启动就开始只读读取。"""
+    path = settings.wechat_db_storage.strip()
+    if not path:
+        return None
     db = SessionLocal()
     try:
-        for m in msgs:
-            triage_incoming_message(db, tenant_id, m)
+        tenant = db.query(models.Tenant).filter(models.Tenant.slug == settings.wechat_tenant).first()
+        if not tenant:
+            raise ValueError(f"WECHAT_TENANT={settings.wechat_tenant} 对应的租户不存在")
+        tenant_id = tenant.id
+        key = settings.wechat_db_key.strip()
+        if key:
+            st = WECHAT_MONITOR.start_encrypted(tenant_id=tenant_id, db_storage_path=path, key_hex=key,
+                                                on_messages=_on_realtime_messages, interval_sec=settings.wechat_interval)
+        else:
+            st = WECHAT_MONITOR.start_decrypted_dir(tenant_id=tenant_id, decrypted_dir=path,
+                                                    on_messages=_on_realtime_messages, interval_sec=settings.wechat_interval)
+        db.add(models.AuditLog(tenant_id=tenant_id, actor_id=None, actor_name="系统",
+                               action="启动微信实时读取", detail=f"开机自启 · 目录={Path(path).name}"))
         db.commit()
-    except Exception:
-        db.rollback()
+        return st
     finally:
         db.close()
 

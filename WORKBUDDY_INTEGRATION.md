@@ -53,24 +53,35 @@ WorkBuddy 提供三类扩展机制，都能把工作台能力接进来：
 
 ### 3.1 工具清单
 
-把工作台能力封装成 5 个 MCP 工具：
+把工作台能力封装成 16 个 MCP 工具（`mcp-server/server.js`）：
 
-| 工具名 | 作用 | 对应页面 |
-|---|---|---|
-| `get_dashboard_metrics` | 获取 KPI、大区达成率等经营指标 | 总览驾驶舱 |
-| `ask_assistant` | 向数字分身提问，返回回答与来源 | 数字分身 |
-| `list_pending_drafts` | 列出待确认的回复草稿 | 消息中心 |
-| `confirm_draft` | 确认发送草稿（L2 闸门） | 数字分身 / 消息中心 |
-| `get_audit_log` | 查看操作审计记录 | 审计留痕 |
+| 分组 | 工具名 | 作用 | 对应页面 |
+|---|---|---|---|
+| 经营 | `get_dashboard_metrics` | KPI、趋势、达成率 | 总览驾驶舱 |
+| | `get_morning_brief` | 晨报：关键指标 + 薄弱环节 + 微信筛出的要事 | 总览驾驶舱 |
+| | `search_knowledge` | 本地知识库检索；**三级机密只给标题，不给正文** | 本地知识库 |
+| | `ask_assistant` | 本地规则问答（兜底），带来源，可生成草稿 | — |
+| 微信 | `wechat_messages` | 只读读微信：`chats` 最近会话 / `history` 某会话历史 / `search` 搜消息 / `new` 等待新消息（实时） | 驾驶舱实时中枢 |
+| | `wechat_hooks` | 自动规则：`list` / `test` 试跑 / `upsert` / `delete`（不能新增推送出口和本机命令） | — |
+| | `get_realtime_status` | 微信读取状态、Cole 过滤漏斗 | 驾驶舱实时中枢 |
+| | `get_proactive_queue` | Cole 主动关注队列（已滤掉闲聊），附理由和回复建议 | 消息中心 |
+| | `handle_proactive_item` | 标记已复制 / 已处理 / 忽略 / 延后 | 消息中心 |
+| | `configure_proactive_policy` | 过滤策略：模式、冷却、关注词、白名单 | — |
+| | `simulate_wechat_stream` | 注入演示消息，验证过滤漏斗 | — |
+| 草稿闸门 | `create_draft` | 专家写好的对外内容放进待确认队列（不发送） | 消息中心 |
+| | `list_pending_drafts` | 待确认草稿 | 消息中心 |
+| | `confirm_draft` | 确认（L2 闸门），写审计 | 消息中心 |
+| | `reject_draft` | 放弃，写审计 | 消息中心 |
+| 审计 | `get_audit_log` | 操作审计记录 | 审计留痕 |
 
 ### 3.2 关键设计：L2 确认跨端一致
 
 无论老板在网页还是 WorkBuddy 里确认，都走同一个 `confirm_draft` 工具，写入同一份审计记录。保证「确认闸门」不会因为入口不同而绕过。
 
-MCP Server 已迁移到**真实态**：5 个工具通过 HTTP 调用 `backend/` API（`/api/metrics`、`/api/chat`、`/api/drafts`、`/api/audit`、`/api/brand`），草稿与审计落库，网页端与 MCP 端共享同一数据源，租户隔离一致。5 个工具签名不变，老板用法不变。
+MCP Server 全部通过 HTTP 调用 `backend/` API，草稿与审计落库，网页端与 MCP 端共享同一数据源，租户隔离一致。
 
-- **前置**：后端必须先启动（`uvicorn app.main:app --port 8000`）。未启动时工具会返回明确错误提示，而不是静默失败。
-- **鉴权**：MCP 用服务账号登录拿 JWT，账号/租户通过环境变量配置（见 4.2）。
+- **前置**：后端必须先启动（一键安装后开机自启；开发时 `uvicorn app.main:app --port 8000`）。未启动时工具会返回明确错误提示，而不是静默失败。
+- **鉴权**：默认走**本机免密会话** `POST /api/auth/local-session`（只接受本机回环连接、本机页面），配置里不存密码；租户取 `WORKBENCH_TENANT`，没有时用安装时选的租户。设置了 `WORKBENCH_PASSWORD` 时改用账号密码登录（远程 / 多人服务器场景）。
 - **共享验证**：在 WorkBuddy 里确认草稿后，网页端刷新即可看到消息流更新和审计记录——两端不再是各自独立的状态。
 
 > 历史：演示态曾用 `state.json` 存草稿/审计。现已废弃，配置片段里不再需要它。
@@ -85,7 +96,9 @@ MCP Server 直接读取 `config.js`（通过 Node 加载），和网页端共享
 
 ### 4.1 前置条件与依赖
 
-MCP Server 现在调后端 API，**必须先启动后端**：
+> 一键安装（`安装老板工作台.bat`）会自动完成本节全部步骤，下面是手动步骤，供开发和排查用。
+
+MCP Server 调后端 API，**必须先启动后端**：
 
 ```bash
 cd backend
@@ -120,18 +133,16 @@ npm install
       "args": ["D:/Program/AIProject/boss-station/mcp-server/server.js"],
       "env": {
         "WORKBENCH_API_BASE": "http://127.0.0.1:8000",
-        "WORKBENCH_TENANT": "default",
-        "WORKBENCH_USER": "admin",
-        "WORKBENCH_PASSWORD": "admin123"
+        "WORKBENCH_TENANT": "default"
       }
     }
   }
 }
 ```
 
-> **为什么用 node 绝对路径**：WorkBuddy 拉起 MCP 进程时不一定继承终端 PATH，写绝对路径可避免「找不到 node」。若你本机 node 在别处，用 `where node` 查后替换。已验证该绝对路径能正常拉起 server 并跑通 5 个工具。
+> **为什么用 node 绝对路径**：WorkBuddy 拉起 MCP 进程时不一定继承终端 PATH，写绝对路径可避免「找不到 node」。若你本机 node 在别处，用 `where node` 查后替换。WorkBuddy 升级时可能删掉旧版本的自带 Node，所以一键安装会把它复制到项目的 `runtime\node\node.exe` 再引用。
 >
-> **env 说明**：`WORKBENCH_API_BASE` 是后端地址；`WORKBENCH_TENANT` / `USER` / `PASSWORD` 是服务账号（种子脚本创建，`admin/admin123`）。换客户租户时改 `WORKBENCH_TENANT` 即可。密码写在配置里仅适合本地/内网演示，生产应改用专用服务账号并加密存储。
+> **env 说明**：`WORKBENCH_API_BASE` 是后端地址；`WORKBENCH_TENANT` 是租户（default / retail / chairman）。不需要写账号密码：本机免密会话只认本机连接。只有后端在另一台机器上时，才加 `WORKBENCH_USER` / `WORKBENCH_PASSWORD`。
 >
 > Windows 路径用正斜杠，或用双反斜杠转义。已有其他 server 时，把它们一起放进 `mcpServers`，不要覆盖。
 
@@ -139,7 +150,7 @@ npm install
 
 写入配置后**不会自动生效**。需要在 WorkBuddy 连接器管理页右上角找到自定义连接器入口，对新 server 点「信任」启用。
 
-启用后，在对话里输入 `/` 或让 WorkBuddy 列出可用工具，应能看到 `boss-workbench` 的 5 个工具。
+启用后，在对话里输入 `/` 或让 WorkBuddy 列出可用工具，应能看到 `boss-workbench` 的 16 个工具。
 
 ### 4.4 验证对话
 
@@ -151,6 +162,8 @@ npm install
 4. 「列出待确认草稿」→ 应调用 `list_pending_drafts`
 5. 「确认发送刚才的草稿」→ 应调用 `confirm_draft`，并提示已写入审计
 6. 「看一下审计记录」→ 应调用 `get_audit_log`
+7. 「今天微信里谁找过我？」→ 应调用 `wechat_messages`（未开启微信读取时提示 409）
+8. 「矿区群出现塌方就提醒我」→ 应先 `wechat_hooks` test 试跑，说明后再 upsert
 
 ---
 
@@ -159,8 +172,8 @@ npm install
 ```
 mcp-server/
 ├── package.json              # 依赖声明
-├── server.js                 # MCP Server 实现（5 个工具）
-├── api-client.js             # 后端 API 客户端（服务账号登录 + token 复用）
+├── server.js                 # MCP Server 实现（16 个工具）
+├── api-client.js             # 后端 API 客户端（本机免密会话 / 账号登录 + token 复用）
 ├── test-client.js            # 端到端验证脚本
 └── mcp-config.snippet.json   # WorkBuddy 配置片段
 ```
@@ -186,14 +199,17 @@ MCP 解决「WorkBuddy 能调用工作台」，Connector 解决「工作台的�
 
 ## 7. Skill 的接入位置
 
-Skill 适合做**流程化场景**，比如「生成月度经营报告」：
+Skill 适合做**流程化场景**，不需要写 MCP 工具，用 Skill 编排现有工具即可。已做好 5 个（`workbuddy/skills/`）：
 
-1. 调 `get_dashboard_metrics` 拿指标
-2. 调 `ask_assistant` 拿分析结论
-3. 用内置文档技能生成 Word/PPT
-4. 交付给老板
+| 技能 | 做什么 |
+|---|---|
+| `boss-morning-brief` | 晨报 / 晚间收口：一屏看完，三级机密不进简报；定时任务调用时追加到「董事长晨报」文档 |
+| `boss-draft-confirm` | 对外内容一律 `create_draft` → 给老板看 → 按老板原话确认 / 放弃 / 修改 |
+| `boss-wechat-lookup` | 微信查找（会话 / 历史 / 搜索 / 实时）与提醒规则（先试跑再保存） |
+| `boss-investment-memo` | 投资备忘录：NPV / IRR / 回收期用代码算，三种情景，一页纸 |
+| `chamber-trilingual-speech` | 商会中 / 印尼 / 英三语致辞，含称谓和多宗教问候检查 |
 
-这类场景不需要写 MCP 工具，用 WorkBuddy 的 Skill 编排现有工具即可。
+专家团「董事长办公室」（`workbuddy/experts/chairman-office/`）把这些技能和 16 个工具分给 8 位成员，由主任统一对老板。
 
 ---
 
@@ -203,6 +219,7 @@ Skill 适合做**流程化场景**，比如「生成月度经营报告」：
 |---|---|---|
 | 演示期 | 跑通 MCP Server，给客户演示「在 WorkBuddy 里查数+确认」 | 已完成 |
 | 真实落地 | MCP 改调 backend API，草稿/审计落库，网页端与 MCP 端共享数据源 | 已完成 |
+| 老板直接用 | 专家团 + 5 个技能 + 项目 + 定时任务；一键安装自动接入 WorkBuddy | 已完成 |
 | 规模化 | 按客户订阅开通工具集；Connector 接真实系统；Skill 沉淀行业场景 | 待做 |
 
 **优先级**：MCP ↔ 后端共享数据源已打通，当前瓶颈在客户真实数据接入（阶段 3）和智能层升级（阶段 4）。Connector 和 Skill 等拿到真实客户环境后再接。
@@ -217,9 +234,9 @@ Skill 适合做**流程化场景**，比如「生成月度经营报告」：
 
 | 步骤 | 做什么 | 对应缺口 |
 |---|---|---|
-| ① 接工具 | 注册 `boss-workbench` MCP Server（第 4 节） | 让 WorkBuddy 能查数、问分身、确认草稿 |
-| ② 灌人格 | 把老板的措辞样本、历史决策、业务术语灌入资料库 / 专家配置（9.2） | 回答像老板本人，而不是标准 AI 腔 |
-| ③ 立闸门 | 对外动作一律走 `ask_assistant` 生成草稿 → `confirm_draft` 确认（3.2） | 效率放开、风险收口 |
+| ① 接工具 | 注册 `boss-workbench` MCP Server（第 4 节，一键安装自动完成） | 让 WorkBuddy 能查数、读微信、确认草稿 |
+| ② 灌人格 | 把老板的措辞样本、历史决策、业务术语灌入资料库 / 项目指令 / 专家配置（9.2） | 回答像老板本人，而不是标准 AI 腔 |
+| ③ 立闸门 | 对外动作一律 `create_draft` 进待确认队列 → 老板明确确认 → `confirm_draft`（3.2） | 效率放开、风险收口 |
 
 > 注意顺序：先接工具再灌人格。否则 WorkBuddy 有大脑但没有手脚，问经营问题只能编。
 
@@ -241,18 +258,18 @@ WorkBuddy 默认不知道老板是谁、公司什么情况。下列材料要准�
 - [ ] 客户/供应商档案、历史沟通纪要
 - [ ] 常问问题的标准答案（沉淀成 Skill 或规则）
 
-落地方式二选一：
-- **轻量**：材料传进 WorkBuddy 资料库，在对话里说明「回答时参考这些材料，用老板的语气」
-- **正式**：做一个专属专家包（含角色设定 + 资料库 + MCP 工具绑定），客户订阅即用
+落地方式（董事长场景已按"正式"做好）：
+- **轻量**：材料传进 WorkBuddy 资料库，写进项目指令（`workbuddy/projects/*.md`）
+- **正式**：专属专家包（角色设定 + 红线 + 工具分工），见 `workbuddy/experts/chairman-office/`
 
 ### 9.3 两种交付形态
 
 | 形态 | 入口 | 适合 | 门槛 |
 |---|---|---|---|
-| **轻量** | 客户用自己 WorkBuddy + 装你的 MCP Server | 已有 WorkBuddy 习惯的老板 | 需配置 MCP，门槛较高 |
-| **完整** | 你的网页工作台（主入口）+ WorkBuddy 补充 | 标品交付的主流形态 | 打开网页即可 |
+| **WorkBuddy 为主（当前）** | 老板只用 WorkBuddy；网页工作台只做浏览总览 | 老板不学新软件，说话就行 | 双击 `安装老板工作台.bat`，装完在 WorkBuddy 点一次「信任」 |
+| **网页为主** | 网页工作台 + WorkBuddy 补充 | 没有 WorkBuddy 的客户 | 打开网页即可；但网页已去掉对话页，问答需另配入口 |
 
-现实提醒：客户的 WorkBuddy 里未必装了你的工作台。**标品交付应以网页工作台为主入口**，WorkBuddy 作为"老板已在用"场景的补充入口——这样客户开箱即用，不被工具配置挡在门外。
+原来"WorkBuddy 里未必装了工作台、配置 MCP 门槛高"的顾虑，由一键安装解决：自动写 `mcp.json`（只加 `boss-workbench` 一项并备份）、装技能和专家、建开机自启。所以交付改为以 WorkBuddy 为主入口。
 
 ### 9.4 验证：分身是否真的"像老板"
 

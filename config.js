@@ -62,7 +62,7 @@ window.CONFIG = {
       { cat: '会议纪要', title: 'Q3 经营分析会纪要', desc: '三季度经营复盘、各区目标差距与四季度重点举措决议。', meta: '2025-10 · 8页', color: 'var(--purple-bg)', tc: 'var(--purple)' },
       { cat: '会议纪要', title: '董事会会议纪要', desc: '年度预算审议、新工厂投资决议与高管任命事项记录。', meta: '2025-11 · 6页', color: 'var(--purple-bg)', tc: 'var(--purple)' },
       { cat: '历史决策', title: '历史决策记录库', desc: '历年重大决策的背景、备选方案、最终选择与结果复盘。', meta: '累计 47 条', color: 'var(--amber-bg)', tc: 'var(--amber)' },
-      { cat: '措辞样本', title: '老板措辞与风格样本', desc: '邮件、会议发言、对外回复的语气样本，供分身模仿表达风格。', meta: '样本 126 段', color: 'var(--down-bg)', tc: 'var(--down)' },
+      { cat: '措辞样本', title: '老板措辞与风格样本', desc: '邮件、会议发言、对外回复的语气样本，供 WorkBuddy 模仿表达风格。', meta: '样本 126 段', color: 'var(--down-bg)', tc: 'var(--down)' },
       { cat: '历史决策', title: '华北市场收缩决策', desc: '2024 年华北区域战略调整的决策依据与后续效果评估。', meta: '2024-06 · 5页', color: 'var(--amber-bg)', tc: 'var(--amber)' },
       { cat: '措辞样本', title: '客户拒答标准话术', desc: '价格质疑、交期投诉等敏感场景的标准回应口径。', meta: '样本 34 段', color: 'var(--down-bg)', tc: 'var(--down)' },
       { cat: '会议纪要', title: '新项目立项评审纪要', desc: '新业务线立项评审过程、风险提示与资源投入决议。', meta: '2025-09 · 11页', color: 'var(--purple-bg)', tc: 'var(--purple)' }
@@ -115,7 +115,7 @@ window.CONFIG = {
       { name: '企业微信 · 智能机器人', short: '企微机器人', code: 'WB', color: 'var(--down-bg)', tc: 'var(--down)',
         status: 'active', phase: '阶段 1', official: true, scope: '企业内部单聊 / 内部群',
         auth: 'BotID + Secret（仅存后端）', transport: 'WebSocket 长连接，无需公网 IP',
-        desc: '老板在企微直接问分身，流式回答，回复仍走 L2 确认',
+        desc: '老板在企微直接问 WorkBuddy，流式回答，回复仍走 L2 确认',
         abilities: ['收发消息', '流式问答', '模板卡片确认'] },
       { name: '企业微信 · 自建应用', short: '企微应用', code: 'WA', color: 'var(--down-bg)', tc: 'var(--down)',
         status: 'active', phase: '阶段 2', official: true, scope: '企业内部成员',
@@ -125,8 +125,8 @@ window.CONFIG = {
       { name: 'WorkBuddy MCP Server', short: 'WorkBuddy', code: 'WB', color: 'var(--purple-bg)', tc: 'var(--purple)',
         status: 'active', phase: '已上线', official: true, scope: 'WorkBuddy 对话',
         auth: '用户在平台侧授权', transport: 'MCP over HTTP，调用后端 /api/*',
-        desc: '在 WorkBuddy 对话中查数、问分身、确认草稿，与网页端共用数据源',
-        abilities: ['经营指标查询', '分身问答', '草稿确认'] },
+        desc: '在 WorkBuddy 对话中查数、问 WorkBuddy、确认草稿，与网页端共用数据源',
+        abilities: ['经营指标查询', 'WorkBuddy 问答', '草稿确认'] },
       { name: '群机器人 Webhook', short: '群通知', code: 'WK', color: 'var(--amber-bg)', tc: 'var(--amber)',
         status: 'active', phase: '通知出口', official: true, scope: '内部群',
         auth: 'Webhook Key（仅存后端）', transport: '单向 HTTP POST',
@@ -145,7 +145,7 @@ window.CONFIG = {
     ],
     principles: [
       '凭证只存后端环境变量 / 加密字段，绝不进前端 config.js',
-      '所有渠道入站消息先落库再进分身，保证消息中心与审计完整',
+      '所有渠道入站消息先落库再交给 AI 研判，保证消息中心与审计完整',
       '回复只能由确认草稿触发，连接器不允许绕过 L2 闸门直接发送',
       'external_id 幂等去重，企微回调重试不产生重复消息'
     ]

@@ -14,6 +14,20 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 720
     cors_origins: str = "http://localhost:8123,http://127.0.0.1:8123,http://localhost:8000,http://127.0.0.1:8000,null"
+    # 本机工作台免密会话（/api/auth/local-session）：只接受本机回环连接 + 本机页面；多人共用的服务器上设 false
+    local_session: bool = True
+    # 后端同源提供前端页面（一键安装模式，打开 http://127.0.0.1:8000 即是工作台）；只放行项目根目录下白名单后缀的文件
+    serve_frontend: bool = True
+
+    # ---- 微信只读读取（可选）：配置了 WECHAT_DB_STORAGE 就在后端启动时自动开始读取 ----
+    # 加密库：WECHAT_DB_STORAGE=...\xwechat_files\wxid_xxx\db_storage，WECHAT_DB_KEY=64 位十六进制密钥
+    # 已解密目录：WECHAT_DB_STORAGE 指向解密后的目录，WECHAT_DB_KEY 留空
+    wechat_db_storage: str = ""
+    wechat_db_key: str = ""
+    wechat_tenant: str = "default"  # 读取到的消息归属哪个租户（slug）
+    wechat_interval: float = 0.3  # 轮询间隔（秒）
+    wechat_hooks_file: str = "wechat_hooks.json"  # 相对 backend/ 目录
+    wechat_events_log: str = "logs/wechat_hooks.jsonl"
 
     @property
     def cors_list(self):

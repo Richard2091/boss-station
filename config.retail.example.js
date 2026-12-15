@@ -58,7 +58,7 @@ window.CONFIG = {
       { cat: '会议纪要', title: '双十一大促总结会', desc: '大促 GMV、履约问题与明年资源投入决议。', meta: '2026-11 · 7页', color: 'var(--purple-bg)', tc: 'var(--purple)' },
       { cat: '门店档案', title: '华北区域门店档案', desc: '12 家门店的面积、租约、店长与近 6 月经营数据。', meta: '12 家门店', color: 'var(--amber-bg)', tc: 'var(--amber)' },
       { cat: '门店档案', title: '新店选址评估模型', desc: '商圈客流、租金占比、竞品密度的评分标准与历史案例。', meta: '2026-05 · 11页', color: 'var(--amber-bg)', tc: 'var(--amber)' },
-      { cat: '措辞样本', title: '老板措辞与风格样本', desc: '对门店、供应商、会员的沟通语气样本，供分身模仿。', meta: '样本 98 段', color: 'var(--down-bg)', tc: 'var(--down)' },
+      { cat: '措辞样本', title: '老板措辞与风格样本', desc: '对门店、供应商、会员的沟通语气样本，供 WorkBuddy 模仿。', meta: '样本 98 段', color: 'var(--down-bg)', tc: 'var(--down)' },
       { cat: '措辞样本', title: '客诉回应标准话术', desc: '退换货、延迟配送、会员积分争议的标准回应口径。', meta: '样本 41 段', color: 'var(--down-bg)', tc: 'var(--down)' }
     ]
   },
@@ -104,7 +104,7 @@ window.CONFIG = {
       { name: '企业微信 · 智能机器人', short: '企微机器人', code: 'WB', color: 'var(--down-bg)', tc: 'var(--down)',
         status: 'active', phase: '阶段 1', official: true, scope: '企业内部单聊 / 内部群',
         auth: 'BotID + Secret（仅存后端）', transport: 'WebSocket 长连接，无需公网 IP',
-        desc: '店长在企微直接问分身，流式回答，回复仍走 L2 确认',
+        desc: '店长在企微直接问 WorkBuddy，流式回答，回复仍走 L2 确认',
         abilities: ['收发消息', '流式问答', '模板卡片确认'] },
       { name: '企业微信 · 自建应用', short: '企微应用', code: 'WA', color: 'var(--down-bg)', tc: 'var(--down)',
         status: 'active', phase: '阶段 2', official: true, scope: '企业内部成员',
@@ -114,8 +114,8 @@ window.CONFIG = {
       { name: 'WorkBuddy MCP Server', short: 'WorkBuddy', code: 'WB', color: 'var(--purple-bg)', tc: 'var(--purple)',
         status: 'active', phase: '已上线', official: true, scope: 'WorkBuddy 对话',
         auth: '用户在平台侧授权', transport: 'MCP over HTTP，调用后端 /api/*',
-        desc: '在 WorkBuddy 对话中查数、问分身、确认草稿，与网页端共用数据源',
-        abilities: ['经营指标查询', '分身问答', '草稿确认'] },
+        desc: '在 WorkBuddy 对话中查数、问 WorkBuddy、确认草稿，与网页端共用数据源',
+        abilities: ['经营指标查询', 'WorkBuddy 问答', '草稿确认'] },
       { name: '群机器人 Webhook', short: '群通知', code: 'WK', color: 'var(--amber-bg)', tc: 'var(--amber)',
         status: 'active', phase: '通知出口', official: true, scope: '内部群',
         auth: 'Webhook Key（仅存后端）', transport: '单向 HTTP POST',
@@ -134,7 +134,7 @@ window.CONFIG = {
     ],
     principles: [
       '凭证只存后端环境变量 / 加密字段，绝不进前端 config.js',
-      '所有渠道入站消息先落库再进分身，保证消息中心与审计完整',
+      '所有渠道入站消息先落库再交给 AI 研判，保证消息中心与审计完整',
       '回复只能由确认草稿触发，连接器不允许绕过 L2 闸门直接发送',
       'external_id 幂等去重，企微回调重试不产生重复消息'
     ]

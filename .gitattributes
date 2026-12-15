@@ -1,0 +1,8 @@
+# WorkBuddy 专家包与技能：校验器按 LF 解析 frontmatter（^---\n），检出时不能转成 CRLF
+workbuddy/** text eol=lf
+*.png binary
+*.ico binary
+# Windows 脚本必须是 CRLF，否则 cmd 的标签/跳转会出错
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf

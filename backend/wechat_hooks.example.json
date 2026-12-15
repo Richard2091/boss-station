@@ -1,0 +1,84 @@
+{
+  "_说明": "复制为 wechat_hooks.json 后生效（改完自动热加载，不用重启）。endpoints 只能在这个文件里配，Agent/API 无法新增出口；command 动作也只能写在这里。",
+  "endpoints": {
+    "老板手机": {
+      "type": "wecom_bot",
+      "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=把企业微信群机器人的key填这里"
+    },
+    "本机记录服务": {
+      "type": "webhook",
+      "url": "http://127.0.0.1:9000/wechat"
+    }
+  },
+  "hooks": [
+    {
+      "id": "money-alert",
+      "name": "提到合同 / 付款 / 打款，立刻推到老板手机",
+      "on": "message.received",
+      "match": {
+        "keywords": ["合同", "付款", "打款", "汇款", "定金", "尾款"],
+        "exclude_keywords": ["广告", "推广"]
+      },
+      "cooldown_seconds": 300,
+      "actions": [
+        {"type": "notify", "endpoint": "老板手机", "template": "【{chat_name}】{sender_name}（{hhmm}）：{text}"},
+        {"type": "proactive", "priority": "urgent", "category": "资金往来"}
+      ]
+    },
+    {
+      "id": "mine-safety",
+      "name": "矿区群出现安全类字眼，最高优先级",
+      "on": "message.received",
+      "match": {
+        "chats": ["矿区", "矿山", "选矿"],
+        "keywords": ["事故", "塌方", "受伤", "停产", "检查组", "安监"]
+      },
+      "cooldown_seconds": 60,
+      "actions": [
+        {"type": "notify", "endpoint": "老板手机", "template": "⚠ 矿区安全｜{chat_name}｜{sender_name}：{text}"},
+        {"type": "proactive", "priority": "urgent", "category": "安全生产"}
+      ]
+    },
+    {
+      "id": "at-me-in-group",
+      "name": "群里有人 @老板",
+      "on": "message.received",
+      "match": {"groups": true, "mentions_me": true},
+      "cooldown_seconds": 120,
+      "actions": [
+        {"type": "proactive", "priority": "high", "category": "群内点名"}
+      ]
+    },
+    {
+      "id": "chamber-invite",
+      "name": "商会邀请 / 考察 / 致辞：先起草一条礼貌回复放进待确认（不会发送）",
+      "on": "message.received",
+      "match": {
+        "keywords_all": ["商会"],
+        "keywords": ["邀请", "考察", "致辞", "出席", "晚宴"]
+      },
+      "cooldown_seconds": 1800,
+      "actions": [
+        {"type": "draft", "target": "{sender_name}（{chat_name}）",
+         "template": "收到，谢谢邀请。具体时间和安排我确认后回复您。"}
+      ]
+    },
+    {
+      "id": "boss-sent-log",
+      "name": "老板自己发出的消息记一笔（用于自动关闭已回复的提醒、复盘）",
+      "on": "message.sent",
+      "match": {},
+      "actions": [{"type": "log"}]
+    },
+    {
+      "id": "local-script-example",
+      "name": "示例：每条收到的转账消息交给本机脚本（默认关闭）",
+      "enabled": false,
+      "on": "message.received",
+      "match": {"keywords": ["[转账]"]},
+      "actions": [
+        {"type": "command", "run": ["python", "scripts/on_transfer.py"], "timeout": 20}
+      ]
+    }
+  ]
+}

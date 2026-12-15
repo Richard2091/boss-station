@@ -1,12 +1,11 @@
 /* ============================================================
  * 视觉炫技层（纯表现，不含业务逻辑）
  * - 开场启动序列（首次打开 / 命令面板可重播）
- * - 驾驶舱 Hero：AI 数据中枢流光图 + 实时处理计数
+ * - 驾驶舱 Hero：AI 数据中枢流光图（数字由 live.js 填真实值）
  * - KPI 背景迷你走势线
  * - 卡片鼠标光晕 + KPI 3D 微倾斜
- * - 分身动态光球（思考 / 输出状态）
  * - 暗夜投影圆形扩散切换（View Transitions）
- * 依赖：app.js 中的全局 C / DATA / goView / renderKPIs / renderChart / renderProgress
+ * 依赖：app.js 中的全局 C / DATA / goView / toast / renderKPIs / renderChart / renderProgress
  * 降级：prefers-reduced-motion 或不支持的浏览器自动关闭动画，功能不受影响
  * ============================================================ */
 (function () {
@@ -43,8 +42,8 @@
       '建立本地加密通道',
       `接入 ${b.dataSources}`,
       `同步经营数据 · <b data-roll="${totalRecords()}">0</b> 条记录`,
-      `加载本地知识库 · ${(DATA.docs || []).length} 份文档`,
-      `唤醒数字分身 · ${escHtml(C.assistant.botName || 'AI')}`
+      '挂载微信只读实时通道 · Hook 规则引擎',
+      '接通 WorkBuddy · 专家 / 技能 / 定时任务'
     ];
     el.innerHTML = `
       <div class="fx-boot-grid"></div>
@@ -108,42 +107,33 @@
   }
 
   /* ---------------- Hero：AI 数据中枢 ---------------- */
-  let tickTimer = null;
   function renderHero() {
     const stats = document.getElementById('heroStats');
     const viz = document.getElementById('heroViz');
     if (!stats || !viz) return;
     const srcCount = connectedSources().length || 3;
-    let processed = totalRecords();
-
     stats.innerHTML = `
-      <div class="hero-stat"><div class="hs-v" id="heroTick">${fmtInt(processed)}</div><div class="hs-k">今日已处理记录</div></div>
-      <div class="hero-stat"><div class="hs-v">${srcCount}<small> 个</small></div><div class="hs-k">业务系统已接入</div></div>
-      <div class="hero-stat"><div class="hs-v">${(DATA.docs || []).length}<small> 份</small></div><div class="hs-k">知识库文档</div></div>
-      <div class="hero-stat"><div class="hs-v">0.8<small> 秒</small></div><div class="hs-k">分身平均响应</div></div>`;
-
-    clearInterval(tickTimer);
-    if (!reduceMotion()) {
-      tickTimer = setInterval(() => {
-        const el = document.getElementById('heroTick');
-        if (!el || document.hidden) return;
-        processed += 3 + Math.floor(Math.random() * 17);
-        el.textContent = fmtInt(processed);
-        el.classList.remove('tick');
-        void el.offsetWidth;
-        el.classList.add('tick');
-      }, 1300);
-    }
+      <div class="hero-stat"><div class="hs-v" id="heroMsgs">0</div><div class="hs-k">AI 已读微信消息</div></div>
+      <div class="hero-stat"><div class="hs-v" id="heroShield">0</div><div class="hs-k">替您挡下的打扰</div></div>
+      <div class="hero-stat"><div class="hs-v" id="heroLag">--<small> ms</small></div><div class="hs-k">微信 → AI 延迟</div></div>
+      <div class="hero-stat"><div class="hs-v">${srcCount}<small> 个</small></div><div class="hs-k">业务系统已接入</div></div>`;
+    window.Live && Live.paintHero();
 
     viz.innerHTML = hubSvg();
-    viz.querySelectorAll('[data-go]').forEach(n => n.addEventListener('click', () => goView(n.dataset.go)));
+    viz.querySelectorAll('[data-go]').forEach(n => n.addEventListener('click', () => {
+      if (n.dataset.go === 'workbuddy') {
+        if (typeof toast === 'function') toast('WorkBuddy 就是您的助理：直接在 WorkBuddy 里说话或发语音即可');
+        return;
+      }
+      goView(n.dataset.go);
+    }));
   }
 
   function hubSvg() {
     const W = 560, H = 176, cx = 280, cy = 88;
-    const srcs = connectedSources().map(s => s.short || s.name).slice(0, 4);
-    const left = srcs.length ? srcs : ['财务', 'ERP', 'CRM'];
-    const right = [['数字分身', 'assistant'], ['消息研判', 'messages'], ['知识检索', 'knowledge'], ['审计留痕', 'audit']];
+    const srcs = connectedSources().map(s => s.short || s.name);
+    const left = ['微信', ...(srcs.length ? srcs : ['财务', 'ERP', 'CRM'])].slice(0, 4);
+    const right = [['WorkBuddy', 'workbuddy'], ['消息研判', 'messages'], ['知识检索', 'knowledge'], ['审计留痕', 'audit']];
     const ys = n => Array.from({ length: n }, (_, i) => H / (n + 1) * (i + 1));
     const motion = !reduceMotion();
     let defs = `<defs>
@@ -182,7 +172,7 @@
       <circle cx="${cx - 9}" cy="${cy - 10}" r="12" fill="#fff" opacity=".18"/>
       <text x="${cx}" y="${cy + 5}" text-anchor="middle" class="fx-core-text">AI</text>
     </g>`;
-    return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" class="fx-hub" role="img" aria-label="AI 数据中枢：业务系统数据汇入分身，输出到各个应用">${defs}${paths}${particles}${core}${nodes}</svg>`;
+    return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" class="fx-hub" role="img" aria-label="AI 数据中枢：微信与业务系统数据汇入 AI，输出到 WorkBuddy 与各个应用">${defs}${paths}${particles}${core}${nodes}</svg>`;
   }
 
   /* ---------------- KPI 背景迷你走势线 ---------------- */
@@ -241,14 +231,6 @@
     });
   }
 
-  /* ---------------- 分身光球状态 ---------------- */
-  function orb(stateName) {
-    const el = document.getElementById('aiOrb');
-    if (!el) return;
-    el.classList.remove('thinking', 'speaking');
-    if (stateName === 'thinking' || stateName === 'speaking') el.classList.add(stateName);
-  }
-
   /* ---------------- 暗夜投影：圆形扩散切换 ---------------- */
   function themeSwitch(apply, originEl) {
     if (!document.startViewTransition || reduceMotion()) { apply(); return; }
@@ -264,6 +246,6 @@
     }).catch(() => {});
   }
 
-  window.FX = { boot, renderHero, sparkHtml, orb, themeSwitch };
+  window.FX = { boot, renderHero, sparkHtml, themeSwitch };
   initPointerFx();
 })();

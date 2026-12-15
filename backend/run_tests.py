@@ -1,13 +1,14 @@
-"""一键全链路测试：独立测试库 + 临时后端 + API 测试 + MCP 12 工具测试。
+"""一键全链路测试：微信读取单元测试 + 独立测试库 + 临时后端 + API 测试 + MCP 工具测试。
 
 用法：python run_tests.py            # 跑 API + MCP
       python run_tests.py --api-only # 只跑 API
 
 流程：
-  1. 新建临时 SQLite 测试库（不碰开发库 boss_workbench.db）
-  2. 导入 default + retail 两个租户的种子数据
+  0. 微信读取单元测试（test_wechat_realtime.py，不需要真微信）；一键安装流程测试（test_install.py，全在临时目录）
+  1. 新建临时 SQLite 测试库（不碰开发库 boss_workbench.db；hook 配置也用临时文件）
+  2. 导入 default + retail + chairman 三个租户的种子数据
   3. 在随机空闲端口启动 uvicorn
-  4. 运行 test_api.py，再运行 ../mcp-server/test-client.js
+  4. 运行 test_api.py，再运行 ../mcp-server/test-client.js（default 与 chairman 租户各一遍）
   5. 关闭服务、删除测试库
 """
 import os
@@ -60,13 +61,22 @@ def main() -> int:
         "PYTHONIOENCODING": "utf-8",
         "PYTHONUTF8": "1",
         "WORKBENCH_API_BASE": base,
+        # 测试不读真微信、不碰本机 hook 配置
+        "WECHAT_DB_STORAGE": "",
+        "WECHAT_DB_KEY": "",
+        "WECHAT_HOOKS_FILE": str(tmpdir / "wechat_hooks.json"),
+        "WECHAT_EVENTS_LOG": str(tmpdir / "wechat_hooks.jsonl"),
     }
     py = sys.executable
     server = None
     results: list[tuple[str, int]] = []
 
     try:
-        for args in (["seed.py"], ["seed.py", "retail"]):
+        results.append(("微信读取", subprocess.run([py, "test_wechat_realtime.py"], cwd=BACKEND, env=env).returncode))
+        print()
+        results.append(("一键安装", subprocess.run([py, "test_install.py"], cwd=BACKEND, env=env).returncode))
+        print()
+        for args in (["seed.py"], ["seed.py", "retail"], ["seed.py", "chairman"]):
             subprocess.run([py, *args], cwd=BACKEND, env=env, check=True)
 
         server = subprocess.Popen(
@@ -87,6 +97,10 @@ def main() -> int:
             else:
                 print()
                 results.append(("MCP", subprocess.run(["node", "test-client.js"], cwd=MCP_DIR, env=env).returncode))
+                # 董事长模板有三级机密文档：验证正文不经 MCP 发给 AI
+                print()
+                results.append(("MCP（董事长模板）", subprocess.run(
+                    ["node", "test-client.js"], cwd=MCP_DIR, env={**env, "WORKBENCH_TENANT": "chairman"}).returncode))
     finally:
         if server:
             server.terminate()

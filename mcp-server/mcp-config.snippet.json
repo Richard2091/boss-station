@@ -7,9 +7,7 @@
       ],
       "env": {
         "WORKBENCH_API_BASE": "http://127.0.0.1:8000",
-        "WORKBENCH_TENANT": "default",
-        "WORKBENCH_USER": "admin",
-        "WORKBENCH_PASSWORD": "admin123"
+        "WORKBENCH_TENANT": "default"
       }
     }
   }

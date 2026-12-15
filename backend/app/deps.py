@@ -1,5 +1,5 @@
 """依赖注入：登录鉴权、当前用户、租户隔离、审计写入。"""
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Query, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from .database import get_db
@@ -19,6 +19,15 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="用户不存在")
     return user
+
+
+def get_current_user_sse(
+    token: str = Depends(oauth2_scheme),
+    access_token: str | None = Query(None, description="浏览器 EventSource 无法带请求头时用"),
+    db: Session = Depends(get_db),
+) -> User:
+    """SSE 专用：除 Authorization 头外，也接受 ?access_token= 查询参数。"""
+    return get_current_user(token or access_token, db)
 
 
 def write_audit(db: Session, tenant_id: int, actor: User, action: str, detail: str | None = None):

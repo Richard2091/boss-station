@@ -6,6 +6,7 @@
 <title>卓越公司 · 老板智能工作台（演示）</title>
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="fx.css">
+<link rel="stylesheet" href="live.css">
 </head>
 <body>
 <!-- 开场启动序列：静态外壳先显示，遮住 CDN 脚本加载；fx.js 就绪后填充内容并播放 -->
@@ -52,9 +53,6 @@
       <div class="nav-item active" data-view="dashboard">
         <svg class="nav-icon"><use href="#i-grid"/></svg><span>总览驾驶舱</span>
       </div>
-      <div class="nav-item" data-view="assistant">
-        <svg class="nav-icon"><use href="#i-bot"/></svg><span>数字分身</span>
-      </div>
       <div class="nav-item" data-view="knowledge">
         <svg class="nav-icon"><use href="#i-book"/></svg><span>本地知识库</span>
       </div>
@@ -88,10 +86,11 @@
         <span class="topbar-meta" id="pageMeta">2026年11月27日 周五 · 数据更新于 09:30</span>
       </div>
       <div class="topbar-right">
-        <div class="searchbox" id="cmdTrigger" title="打开命令面板 (Ctrl/⌘ + K)"><svg width="15" height="15"><use href="#i-search"/></svg>搜索指标 / 文档 <span class="cmdk-kbd">Ctrl K</span></div>
+        <div class="searchbox" id="cmdTrigger" title="打开命令面板 (Ctrl/⌘ + K)"><svg width="15" height="15"><use href="#i-search"/></svg>跳转页面 / 命令 <span class="cmdk-kbd">Ctrl K</span></div>
         <div class="seg-switch" id="industrySwitch" title="零代码切换行业模板">
           <button class="seg-btn active" type="button" data-preset="default">制造标品</button>
           <button class="seg-btn" type="button" data-preset="retail">连锁零售</button>
+          <button class="seg-btn" type="button" data-preset="chairman">地产矿业·商会</button>
         </div>
         <button class="live-pill" id="liveStatusPill" type="button" title="点击处理待拍板或查看知识库">待拍板 0 · 文件 0</button>
         <button class="btn btn-sm theme-btn" id="themeToggleBtn" type="button" title="切换高管暗夜投影模式">🌙 暗夜投影</button>
@@ -103,6 +102,7 @@
     <div class="content">
       <!-- ===== Dashboard ===== -->
       <section class="view active" id="view-dashboard">
+        <div class="ops-strip" id="opsStrip"></div>
         <div class="card hero" id="heroCard">
           <div class="hero-dots"></div>
           <div class="hero-left">
@@ -112,6 +112,34 @@
             <div class="hero-stats" id="heroStats"></div>
           </div>
           <div class="hero-viz" id="heroViz"></div>
+        </div>
+        <div class="grid live-grid">
+          <div class="card live-feed-card">
+            <div class="lf-head">
+              <div class="lf-title"><span class="lf-pulse"></span>微信实时神经流<span class="lf-mode" id="liveModeBadge">连接中…</span></div>
+              <div class="lf-tools">
+                <button class="btn btn-sm lf-privacy on" id="privacyBtn" type="button" title="遮罩消息正文，只显示 AI 研判结果">隐私遮罩 · 开</button>
+                <button class="btn btn-sm lf-decide" id="liveDecideBtn" type="button" title="去消息中心处理">待拍板 <b id="liveDecisionCount">0</b> →</button>
+              </div>
+            </div>
+            <div class="lf-legend">
+              <span><i class="vt-dot ignore"></i>滤除闲聊</span>
+              <span><i class="vt-dot archive"></i>静默归档</span>
+              <span><i class="vt-dot proactive"></i>主动关注</span>
+              <span><i class="vt-dot hook"></i>Hook 触发</span>
+              <span><i class="vt-dot self"></i>老板已回</span>
+            </div>
+            <div class="lf-body" id="liveFeed"></div>
+          </div>
+          <div class="card radar-card">
+            <div class="rc-head">
+              <div class="card-title">会话雷达</div>
+              <span class="card-sub" id="radarSub">最近活跃会话</span>
+            </div>
+            <div class="radar" id="radar"></div>
+            <div class="telemetry" id="telemetry"></div>
+            <div class="live-funnel" id="liveFunnel"></div>
+          </div>
         </div>
         <div class="card brief-card" id="morningBriefCard"></div>
         <div class="grid kpi-grid" id="kpiGrid"></div>
@@ -133,8 +161,8 @@
             </div>
           </div>
           <div class="card">
-            <div class="card-title">目标达成率</div>
-            <div class="card-sub" style="margin-top:3px">第四季度 · 按大区</div>
+            <div class="card-title" id="regionsTitle">目标达成率</div>
+            <div class="card-sub" id="regionsSub" style="margin-top:3px">第四季度 · 按大区</div>
             <div id="progressBox" style="margin-top:16px"></div>
           </div>
         </div>
@@ -146,52 +174,6 @@
         </div>
       </section>
 
-      <!-- ===== Assistant ===== -->
-      <section class="view" id="view-assistant">
-        <div class="page-head">
-          <div class="page-title">数字分身</div>
-          <div class="page-desc">用自然语言提问，分身检索知识库与业务数据后作答；涉及对外动作时生成草稿，经您确认后执行。</div>
-        </div>
-        <div class="assistant-layout">
-          <div class="card chat-card">
-            <div class="chat-head">
-              <div class="ai-orb" id="aiOrb"><span>AI</span></div>
-              <div>
-                <div class="chat-head-title" id="botHeadTitle">分身 · 小卓</div>
-                <div class="chat-head-sub" id="botHeadSub">已接入知识库、财务与 CRM 数据</div>
-              </div>
-            </div>
-            <div class="chat-body" id="chatBody"></div>
-            <div class="chat-files-bar" id="chatFilesBar" style="display:none"></div>
-            <div class="quick-q" id="quickQs"></div>
-            <div class="chat-input">
-              <button class="btn chat-upload-btn" id="chatUploadBtn" type="button" title="上传 PDF / Word / Excel / CSV / TXT 现场问答">📎 传文件</button>
-              <button class="btn chat-voice-btn" id="voiceBtn" type="button" title="语音提问（支持中文实时转文字）">🎤</button>
-              <input id="chatInput" type="text" placeholder="向分身提问（支持自由追问，或上传报表/合同现场问答）">
-              <button class="btn btn-primary" id="sendBtn">发送</button>
-            </div>
-          </div>
-          <div class="side-panel">
-            <div class="card">
-              <div class="panel-title">本次会话</div>
-              <div id="sessionStats"></div>
-            </div>
-            <div class="card" id="efficiencyCard">
-              <div class="panel-title">提效测算</div>
-              <div id="efficiencyBox"></div>
-            </div>
-            <div class="card">
-              <div class="panel-title">分身权限（全开）</div>
-              <div id="permList"></div>
-            </div>
-            <div class="card">
-              <div class="panel-title">L2 确认机制</div>
-              <div style="font-size:12px;color:var(--text-2);line-height:1.7">所有会写的操作——发消息、审批、约会议——均先生成草稿，经您点确认后才执行，并写入审计日志。</div>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <!-- ===== Knowledge ===== -->
       <section class="view" id="view-knowledge">
         <div class="page-head">
@@ -200,7 +182,7 @@
         </div>
         <div class="privacy-note">
           <svg width="16" height="16" style="flex-shrink:0;margin-top:2px"><use href="#i-shield"/></svg>
-          <span>知识库仅在本机存储与检索，不上传外部服务。分身回答时会标注引用的来源文档，可追溯。</span>
+          <span>知识库仅在本机存储与检索，不上传外部服务。这里用来浏览和预览原文；要问问题，到 WorkBuddy 里问。</span>
         </div>
         <div class="kb-stats" id="kbStats"></div>
         <div class="kb-upload-zone" id="kbUploadZone">
@@ -254,7 +236,7 @@
           <div class="card">
             <div class="panel-title">Cole 主动关注队列（给建议 · 自己发）</div>
             <div id="proactiveList"></div>
-            <div class="panel-title" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border)">待确认草稿（兼容 L2 确认）</div>
+            <div class="panel-title" style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border)">待确认草稿 · WorkBuddy 起草，您点确认才算数</div>
             <div id="pendingDrafts"></div>
           </div>
         </div>
@@ -264,7 +246,7 @@
       <section class="view" id="view-sources">
         <div class="page-head">
           <div class="page-title">数据接入</div>
-          <div class="page-desc">客户业务系统经适配层统一映射为标准经营字段，分身与驾驶舱共用同一份数据。</div>
+          <div class="page-desc">客户业务系统经适配层统一映射为标准经营字段，WorkBuddy 与驾驶舱共用同一份数据。</div>
         </div>
         <div class="privacy-note">
           <svg width="16" height="16" style="flex-shrink:0;margin-top:2px"><use href="#i-database"/></svg>
@@ -301,7 +283,7 @@
       <section class="view" id="view-audit">
         <div class="page-head">
           <div class="page-title">审计留痕</div>
-          <div class="page-desc">所有经分身执行的操作全量记录，谁、何时、对什么对象做了什么，可回溯。</div>
+          <div class="page-desc">WorkBuddy、微信 Hook 和您在工作台上的每个操作都有记录：谁、何时、对什么对象做了什么，可回溯。</div>
         </div>
         <div class="card" id="auditList"></div>
       </section>
@@ -314,11 +296,11 @@
   <div class="cmdk" role="dialog" aria-label="命令面板">
     <div class="cmdk-input-row">
       <svg width="17" height="17"><use href="#i-search"/></svg>
-      <input id="cmdkInput" type="text" placeholder="输入命令、页面或问题…" autocomplete="off">
+      <input id="cmdkInput" type="text" placeholder="输入命令或页面…" autocomplete="off">
       <span class="cmdk-kbd">ESC</span>
     </div>
     <div class="cmdk-list" id="cmdkList"></div>
-    <div class="cmdk-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span><span style="margin-left:auto">数字键 1-9 快速触发</span></div>
+    <div class="cmdk-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span><span style="margin-left:auto">提问请到 WorkBuddy</span></div>
   </div>
 </div>
 
@@ -346,15 +328,16 @@
 
 <!-- 云服务：CDN SDK（单文件应用，无构建步骤）+ 初始化 -->
 <script src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-cloud-sdk@dev/lib/index.global.js"></script>
+<script src="boss-env.js"></script>
 <script src="cloud-config.js"></script>
 <script src="cloud.js"></script>
 
-<!-- 登录面板（未登录时显示，登录后隐藏） -->
-<div class="login-overlay" id="loginOverlay">
+<!-- 云端登录面板：只在没有本机后端、且云端 SDK 可用时弹出 -->
+<div class="login-overlay hidden" id="loginOverlay">
   <div class="login-card">
     <div class="login-logo" id="loginLogo">卓</div>
     <div class="login-title" id="loginTitle">卓越公司 · 老板智能工作台</div>
-    <div class="login-desc">登录后使用云端分身问答，草稿与审计将持久保存</div>
+    <div class="login-desc">登录后草稿与审计云端保存，换设备也能看</div>
     <div id="loginStep1">
       <input class="login-input" id="loginPhone" type="tel" placeholder="输入手机号">
       <button class="btn btn-primary login-btn" id="sendCodeBtn">获取验证码</button>
@@ -370,10 +353,13 @@
 
 <script src="config.retail.example.js"></script>
 <script>window.PRESET_RETAIL = window.CONFIG;</script>
+<script src="config.chairman.example.js"></script>
+<script>window.PRESET_CHAIRMAN = window.CONFIG;</script>
 <script src="config.js"></script>
 <script>window.PRESET_DEFAULT = window.CONFIG;</script>
 <script src="knowledge-engine.js"></script>
 <script src="fx.js"></script>
+<script src="live.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -18,3 +18,10 @@ promo/out/
 promo/soundtrack.wav
 promo/node_modules/
 promo/clips/
+
+# 微信 hook 本机配置（含企微机器人 key）与日志
+backend/wechat_hooks.json
+backend/logs/
+
+# 一键安装复制的 WorkBuddy 自带 Node（installer 生成）
+runtime/

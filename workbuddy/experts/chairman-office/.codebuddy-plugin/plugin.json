@@ -1,0 +1,130 @@
+{
+  "name": "chairman-office",
+  "version": "1.0.0",
+  "description": "Chairman's office team for the owner of a real estate and mining group who also leads an Indonesian Chinese chamber of commerce: daily briefs, read-only WeChat triage, project and investment analysis, legal checks, chamber affairs and trilingual drafting, with every outgoing message held for the chairman's confirmation.",
+  "author": {
+    "name": "boss-station"
+  },
+  "agents": [
+    "./agents/chairman-office-team-lead.md",
+    "./agents/executive-secretary.md",
+    "./agents/message-gatekeeper.md",
+    "./agents/property-advisor.md",
+    "./agents/mining-advisor.md",
+    "./agents/investment-analyst.md",
+    "./agents/legal-compliance.md",
+    "./agents/chamber-secretary.md",
+    "./agents/trilingual-translator.md"
+  ],
+
+  "expertType": "team",
+  "agentName": "chairman-office-team-lead",
+  "teamInfo": {
+    "leadAgent": "chairman-office-team-lead",
+    "memberAgents": [
+      "executive-secretary",
+      "message-gatekeeper",
+      "property-advisor",
+      "mining-advisor",
+      "investment-analyst",
+      "legal-compliance",
+      "chamber-secretary",
+      "trilingual-translator"
+    ]
+  },
+
+  "displayName": {
+    "en": "Chairman's Office",
+    "zh": "董事长办公室"
+  },
+  "profession": {
+    "en": "Chairman's Office",
+    "zh": "董事长办公室"
+  },
+  "displayDescription": {
+    "en": "Daily briefs, WeChat triage, real estate and mining reviews, investment memos and trilingual chamber speeches in one team. Every outgoing message waits for your confirmation.",
+    "zh": "晨报、微信把关、地产矿山、投资测算、商会三语致辞一站办妥；对外消息先起草，经您确认才算数。"
+  },
+  "avatar": "avatars/team.png",
+  "categoryId": "12-IndustryConsultant",
+  "defaultInitPrompt": {
+    "zh": "今天有什么需要我拍板的？",
+    "en": "What needs my decision today?"
+  },
+  "plugin": "chairman-office",
+  "tags": [
+    { "en": "Daily Brief", "zh": "经营晨报" },
+    { "en": "Real Estate & Mining", "zh": "地产矿山" },
+    { "en": "Chamber Affairs", "zh": "商会事务" }
+  ],
+  "quickPrompts": [
+    { "en": "What needs my decision today?", "zh": "今天有什么需要我拍板的？" },
+    { "en": "Who contacted me on WeChat today, and is anything urgent?", "zh": "今天微信里谁找过我？有没有急事？" },
+    { "en": "Prepare a speech for next week's chamber dinner in Chinese, Indonesian and English.", "zh": "下周商会晚宴，帮我准备中文、印尼文、英文三语致辞。" }
+  ],
+  "members": [
+    {
+      "id": "chairman-office-team-lead",
+      "displayName": { "en": "Qin", "zh": "秦办妥" },
+      "profession": { "en": "Chief of the Chairman's Office", "zh": "董办主任" },
+      "avatar": "avatars/chairman-office-team-lead.png",
+      "role": "lead"
+    },
+    {
+      "id": "executive-secretary",
+      "displayName": { "en": "Zhou", "zh": "周全安" },
+      "profession": { "en": "Executive Secretary", "zh": "日程秘书" },
+      "avatar": "avatars/executive-secretary.png",
+      "role": "member"
+    },
+    {
+      "id": "message-gatekeeper",
+      "displayName": { "en": "Guan", "zh": "关守信" },
+      "profession": { "en": "Message Gatekeeper", "zh": "消息把关官" },
+      "avatar": "avatars/message-gatekeeper.png",
+      "role": "member"
+    },
+    {
+      "id": "property-advisor",
+      "displayName": { "en": "Lou", "zh": "楼安居" },
+      "profession": { "en": "Real Estate Advisor", "zh": "地产操盘顾问" },
+      "avatar": "avatars/property-advisor.png",
+      "role": "member"
+    },
+    {
+      "id": "mining-advisor",
+      "displayName": { "en": "Jin", "zh": "金石开" },
+      "profession": { "en": "Mining Operations Advisor", "zh": "矿山运营顾问" },
+      "avatar": "avatars/mining-advisor.png",
+      "role": "member"
+    },
+    {
+      "id": "investment-analyst",
+      "displayName": { "en": "Qian", "zh": "钱有数" },
+      "profession": { "en": "Investment Analyst", "zh": "投资测算师" },
+      "avatar": "avatars/investment-analyst.png",
+      "role": "member"
+    },
+    {
+      "id": "legal-compliance",
+      "displayName": { "en": "Yan", "zh": "严守正" },
+      "profession": { "en": "Legal & Compliance Counsel", "zh": "法务合规官" },
+      "avatar": "avatars/legal-compliance.png",
+      "role": "member"
+    },
+    {
+      "id": "chamber-secretary",
+      "displayName": { "en": "Hua", "zh": "华联众" },
+      "profession": { "en": "Chamber Affairs Officer", "zh": "商会事务官" },
+      "avatar": "avatars/chamber-secretary.png",
+      "role": "member"
+    },
+    {
+      "id": "trilingual-translator",
+      "displayName": { "en": "Wen", "zh": "文通达" },
+      "profession": { "en": "Trilingual Translator", "zh": "三语翻译官" },
+      "avatar": "avatars/trilingual-translator.png",
+      "role": "member"
+    }
+  ]
+}

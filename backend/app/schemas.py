@@ -38,6 +38,14 @@ class ChatOut(BaseModel):
     draft: DraftOut | None = None
 
 
+class DraftCreateIn(BaseModel):
+    """外部 Agent（WorkBuddy 专家等）写好的对外内容，放进待确认队列，不发送。"""
+    text: str = Field(min_length=1, max_length=4000)
+    target: str = Field(min_length=1, max_length=200)
+    source: str | None = Field(default=None, max_length=500)
+    message_id: int | None = None  # 关联消息中心的某条消息；确认后在该消息下显示回复
+
+
 class DraftSimpleOut(BaseModel):
     id: int
     text: str
