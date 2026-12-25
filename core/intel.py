@@ -158,6 +158,22 @@ def add_from_file(path: str, kind: str | None = None) -> dict[str, Any]:
     return add_items([{**r, "kind": r.get("kind") or kind} for r in rows if isinstance(r, dict)])
 
 
+def _change_source(point: dict[str, Any]) -> str:
+    mode = point.get("change_pct_source")
+    if mode in ("auto", "manual"):
+        return mode
+    # 老版本没有记录来源。即使数值恰好符合公式，也可能来自人工录入。
+    return "legacy" if point.get("change_pct") is not None else "auto"
+
+
+def _price_change(value: float, previous: dict[str, Any] | None) -> float | None:
+    if not previous or not previous.get("value"):
+        return None
+    base = previous["value"]
+    pct = (value - base) / base * 100
+    return round(pct, 2) if math.isfinite(pct) else None
+
+
 @store.transaction()
 def add_quote(*, name: str, value: float, unit: str, source: str, asof: str,
               change_pct: float | None = None, url: str = "") -> dict[str, Any]:
@@ -180,17 +196,28 @@ def add_quote(*, name: str, value: float, unit: str, source: str, asof: str,
     existing = next((h for h in hist if h["date"] == day), None)
     if not existing and len(hist) >= MAX_POINTS and day < hist[-MAX_POINTS]["date"]:
         raise SystemExit(f"此日期超出最近 {MAX_POINTS} 条行情的保留范围，未写入")
-    prev = next((h for h in reversed(hist) if h["date"] < day), None)
-    if change_pct is None and prev and prev.get("value"):
-        change_pct = round((float(value) - prev["value"]) / prev["value"] * 100, 2)
-    point = {"date": day, "value": float(value), "change_pct": change_pct, "source": source.strip()[:80],
+    mode = "manual" if change_pct is not None else _change_source(existing or {})
+    point = {"date": day, "value": float(value), "source": source.strip()[:80],
              "url": (url or "").strip()[:500]}
-    if existing and q.get("unit") == unit and all(existing.get(k) == v for k, v in point.items()):
-        return {"ok": True, "unchanged": True, "name": name, "unit": unit, "point": existing, "points": len(hist)}
+    if existing and q.get("unit") == unit and all(existing.get(k, "") == v for k, v in point.items()):
+        if change_pct is None or (mode == _change_source(existing) and change_pct == existing.get("change_pct")):
+            return {"ok": True, "unchanged": True, "name": name, "unit": unit, "point": existing, "points": len(hist)}
+    if change_pct is None:
+        if mode == "auto":
+            prev = next((h for h in reversed(hist) if h["date"] < day), None)
+            change_pct = _price_change(point["value"], prev)
+        else:
+            change_pct = existing.get("change_pct")
+    point.update(change_pct=change_pct, change_pct_source=mode)
     q["unit"] = unit
     point["recorded_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     hist[:] = [h for h in hist if h["date"] != day] + [point]
     hist.sort(key=lambda h: h["date"])
+    # 仅紧随其后的交易日使用本条作为基数，不影响其他日期和手工涨跌幅。
+    if not existing or existing["value"] != point["value"]:
+        following = next((h for h in hist if h["date"] > day), None)
+        if following and _change_source(following) == "auto":
+            following.update(change_pct=_price_change(following["value"], point), change_pct_source="auto")
     _save_change(data, "更新行情" if existing else "新增行情", "1 条")
     return {"ok": True, "name": name, "unit": q["unit"], "point": point, "points": len(q["history"])}
 
@@ -212,7 +239,8 @@ def quotes_view(points: int = 30) -> list[dict[str, Any]]:
             continue
         last = hist[-1]
         out.append({"name": name, "unit": q.get("unit", ""), "value": last["value"], "date": last["date"],
-                    "change_pct": last.get("change_pct"), "source": last.get("source", ""),
+                    "change_pct": last.get("change_pct"), "change_pct_source": _change_source(last),
+                    "source": last.get("source", ""),
                     "stale_days": (dt.date.today() - dt.date.fromisoformat(last["date"])).days,
                     "history": [{"date": h["date"], "value": h["value"]} for h in hist[-points:]]})
     out.sort(key=lambda x: x["name"])

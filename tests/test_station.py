@@ -240,6 +240,82 @@ class Workbench(unittest.TestCase):
         self.assertTrue(self.run_cli(*args, "--asof", "2026-01-01")["unchanged"])
         self.assertEqual(len(self.run_cli("audit")["audit"]), 1)
 
+    def record_price(self, day, value, pct=None):
+        args = ("intel", "quote", "--name", "样本", "--unit", "元", "--source", "公开资料",
+                "--asof", f"2026-01-{day:02d}", "--value", str(value))
+        if pct is not None:
+            args += ("--change-pct", str(pct))
+        return self.run_cli(*args)
+
+    def test_quote_backfill_and_price_correction(self):
+        self.record_price(1, 100)
+        self.assertEqual(self.record_price(5, 120)["point"]["change_pct"], 20)
+        self.assertEqual(self.record_price(3, 80)["point"]["change_pct"], -20)
+        self.assertEqual(self.run_cli("intel", "quotes")["quotes"][0]["change_pct"], 50)
+        self.record_price(3, 90)
+        latest = self.run_cli("brief")["intel"]["quotes"][0]
+        self.assertEqual(latest["change_pct"], 33.33)
+        self.assertEqual(self.run_cli("intel", "quotes")["quotes"][0]["change_pct_source"], "auto")
+        self.assertTrue(self.record_price(3, 90)["unchanged"])
+        self.assertTrue(self.record_price(5, 120)["unchanged"])
+        self.assertEqual(len(self.run_cli("audit")["audit"]), 4)
+
+    def test_quote_recalculates_only_next_price(self):
+        self.record_price(1, 40)
+        self.record_price(2, 80)
+        last = self.record_price(3, 100)["point"]
+        self.record_price(1, 50)
+        history = json.loads((self.data / "intel.json").read_bytes())["quotes"]["样本"]["history"]
+        self.assertEqual([p["change_pct"] for p in history], [None, 60, 25])
+        self.assertEqual(history[-1], last)
+        self.assertEqual(len(self.run_cli("audit")["audit"]), 4)
+
+    def test_quote_zero_base_and_first_price(self):
+        self.assertIsNone(self.record_price(4, 50)["point"]["change_pct"])
+        self.record_price(1, 25)
+        self.assertEqual(self.run_cli("intel", "quotes")["quotes"][0]["change_pct"], 100)
+        self.record_price(1, 0)
+        self.assertIsNone(self.run_cli("intel", "quotes")["quotes"][0]["change_pct"])
+        self.assertTrue(self.record_price(1, 0)["unchanged"])
+        self.assertTrue(self.record_price(4, 50)["unchanged"])
+        self.record_price(1, 100)
+        self.assertEqual(self.run_cli("intel", "quotes")["quotes"][0]["change_pct"], -50)
+        self.assertEqual(len(self.run_cli("audit")["audit"]), 4)
+
+    def test_quote_manual_changes_survive_backfill(self):
+        self.record_price(1, 100)
+        self.record_price(4, 120)
+        # 手工值恰好与自动值相同时，也需要保留用户指定的来源。
+        self.record_price(4, 120, 20)
+        self.record_price(3, 0)
+        self.record_price(4, 130)
+        latest = self.run_cli("intel", "quotes")["quotes"][0]
+        self.assertEqual(latest["change_pct"], 20)
+        self.assertEqual(latest["change_pct_source"], "manual")
+        self.assertTrue(self.record_price(4, 130)["unchanged"])
+        self.record_price(4, 130, 0)
+        self.record_price(3, 90)
+        self.assertEqual(self.run_cli("intel", "quotes")["quotes"][0]["change_pct"], 0)
+        self.assertTrue(self.record_price(4, 130, 0)["unchanged"])
+        self.assertEqual(len(self.run_cli("audit")["audit"]), 7)
+
+    def test_quote_legacy_percent_is_not_inferred(self):
+        self.data.mkdir()
+        path = self.data / "intel.json"
+        history = [{"date": "2026-01-01", "value": 100, "source": "公开资料", "change_pct": None},
+                   {"date": "2026-01-04", "value": 110, "source": "公开资料", "change_pct": 10}]
+        path.write_text(json.dumps({"quotes": {"样本": {"unit": "元", "history": history}}}), encoding="utf-8")
+        saved = path.read_bytes()
+        self.assertTrue(self.record_price(4, 110)["unchanged"])
+        self.assertEqual(saved, path.read_bytes())
+        self.record_price(2, 80)
+        latest = self.run_cli("intel", "quotes")["quotes"][0]
+        self.assertEqual(latest["change_pct"], 10)
+        self.assertEqual(latest["change_pct_source"], "legacy")
+        self.assertEqual(self.record_price(4, 112)["point"]["change_pct"], 10)
+        self.assertEqual(self.record_price(4, 112, 12)["point"]["change_pct_source"], "manual")
+        self.assertEqual(len(self.run_cli("audit")["audit"]), 3)
+
     def test_record_knowledge_custom_id(self):
         self.data.mkdir()
         ident = "敏感样本旧文件名"
