@@ -60,6 +60,20 @@ class Workbench(unittest.TestCase):
         self.run_cli("schedule", "cancel", sid)
         self.assertFalse(self.run_cli("schedule", "list", "--date", "明天")["conflicts"])
 
+    def test_brief_conflicts_match_its_dates(self):
+        pairs = []
+        for day in ("明天", "今天"):
+            first = self.run_cli("schedule", "add", "--title", "例会", "--date", day, "--time", "9:00", "--end", "10:30")
+            second = self.run_cli("schedule", "add", "--title", "汇报", "--date", day, "--time", "10:00")
+            pairs.append([first["item"]["id"], second["item"]["id"]])
+            morning = self.run_cli("brief", "--kind", "morning")["agenda"]
+            self.assertEqual(morning["conflicts"], pairs[1:])
+            evening = self.run_cli("brief", "--kind", "evening")["agenda"]
+            self.assertEqual(evening["conflicts"], pairs[:1])
+        self.assertCountEqual(self.run_cli("brief", "--kind", "weekly")["agenda"]["conflicts"], pairs)
+        self.run_cli("schedule", "cancel", pairs[1][0])
+        self.assertEqual(self.run_cli("brief", "--kind", "morning")["agenda"]["conflicts"], [])
+
     def test_knowledge(self):
         self.run_cli("init-templates")
         self.assertTrue((self.data / "knowledge.json").is_file())

@@ -94,6 +94,64 @@ class IntegrationTest(unittest.TestCase):
         self.assertEqual(list(self.home.glob("skills/*")), [])
         self.assertFalse(wb.rollback(self.home)["changed"])
 
+    def test_expert_card_matches_workbuddy_and_dashboard(self):
+        """工作助手按 name 读成员名，工作台现有看板仍使用 displayName。"""
+        self.assertTrue(self.install()["expert"])
+        meta = json.loads((self.expert / wb.PLUGIN).read_bytes())
+        self.assertEqual(meta["expertType"], "team")
+        self.assertEqual(meta["plugin"], meta["name"])
+        self.assertEqual(meta["profession"], meta["displayName"])
+        self.assertTrue(40 <= len(meta["displayDescription"]["zh"]) <= 50)
+        self.assertEqual(len(meta["tags"]), 3)
+        self.assertEqual(len(meta["quickPrompts"]), 3)
+        self.assertEqual(meta["quickPrompts"][0], meta["defaultInitPrompt"])
+        self.assertEqual(meta["teamInfo"]["leadAgent"], meta["agentName"])
+        self.assertEqual(meta["teamInfo"]["memberAgents"], list(wb.MEMBERS[1:]))
+        self.assertEqual(meta["agents"], [f"./agents/{name}.md" for name in wb.MEMBERS])
+        for member in meta["members"]:
+            with self.subTest(member=member["id"]):
+                self.assertEqual(member["name"], member["displayName"])
+                self.assertEqual(member["role"], "lead" if member["id"] == meta["agentName"] else "member")
+                profile = (self.expert / "agents" / (member["id"] + ".md")).read_text("utf-8")
+                self.assertIn(f'# {member["name"]["zh"]} · {member["profession"]["zh"]}', profile)
+                for lang in ("zh", "en"):
+                    self.assertTrue(member["name"][lang].strip())
+                    self.assertTrue(member["profession"][lang].strip())
+        for avatar in [meta["avatar"], *(member["avatar"] for member in meta["members"])]:
+            with self.subTest(avatar=avatar):
+                png = (self.expert / avatar).read_bytes()
+                self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual([int.from_bytes(png[i:i + 4], "big") for i in (16, 20)], [512, 512])
+                self.assertLessEqual(len(png), 500_000)
+
+    def test_install_guide_first_session_without_loaded_skills(self):
+        """从随包说明提取首轮查询，在隔离资料中用真实命令行验证，不依赖已加载技能。"""
+        guide = (SOURCE / "发给WorkBuddy安装.md").read_text("utf-8")
+        self.assertIn('/bin/bash ./安装老板工作台.command --yes', guide)
+        self.assertIn('station="$HOME/Library/Application Support/老板工作台/工作台"', guide)
+        queries = [shlex.split(line)[1:] for line in guide.splitlines() if line.startswith('"$station" ')]
+        self.assertEqual(queries, [["knowledge", "list", "--category", "使用指南"], ["brief", "--kind", "morning"]])
+        data = self.root / "首次使用"
+        env = dict(os.environ, BOSS_STATION_LOCAL="1", BOSS_STATION_DATA=str(data),
+                   WORKBUDDY_CONFIG_DIR=str(self.home))
+
+        def invoke(args):
+            raw = subprocess.check_output([sys.executable, "-I", "-B", "-X", "utf8", str(ROOT / "core/cli.py"), *args],
+                                          env=env, timeout=30)
+            return json.loads(raw)
+
+        initialized = invoke(["init-templates"])
+        original = {path: path.read_bytes() for path in data.glob("*.json")}
+        guides, brief = [invoke(args) for args in queries]
+        self.assertEqual(guides["count"], initialized["guides"])
+        self.assertTrue(any(doc["id"] == "guide-start" and doc["builtin"] for doc in guides["documents"]))
+        self.assertEqual(brief["kind"], "morning")
+        self.assertFalse(brief["data_ready"])
+        self.assertFalse(brief["agenda"]["schedule"])
+        self.assertFalse(brief["pending_drafts"])
+        self.assertEqual(original, {path: path.read_bytes() for path in data.glob("*.json")})
+        self.assertFalse(self.home.exists())
+
     def test_all_documented_commands_use_the_local_parser(self):
         """从真实模板读命令，验证路径引用和参数契约。只解析，不执行文档中的写操作。"""
         payload = wb._source(SOURCE, self.cli)

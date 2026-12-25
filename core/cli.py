@@ -329,7 +329,6 @@ def _intel_brief() -> dict[str, Any]:
 
 def _agenda_brief(kind: str) -> dict[str, Any]:
     from . import agenda
-    import datetime as _dt
     try:
         snap = agenda.snapshot()
     except Exception as e:  # 日程文件坏了也不能拖垮晨报
@@ -348,7 +347,7 @@ def _agenda_brief(kind: str) -> dict[str, Any]:
     return {
         "label": label,
         "schedule": sched,
-        "conflicts": snap["conflicts"],
+        "conflicts": agenda.conflicts(sched),
         "todos_open": snap["todos_open"],
         "todos_overdue": snap["todos_overdue"],
         "todos": [todo(x) for x in snap["todos"][:8]],
