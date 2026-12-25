@@ -130,6 +130,9 @@ def _owned(path: Path, name: str) -> Files | None:
         if parent.is_symlink() or not parent.is_dir():
             raise Conflict("已安装目录发生变化")
         for child in parent.iterdir():
+            # 访达浏览目录时会自动生成此文件。只忽略普通文件，链接和同名目录仍受保护。
+            if child.name == ".DS_Store" and not child.is_symlink() and child.is_file():
+                continue
             if child.is_symlink() or child.relative_to(path).as_posix() not in allowed:
                 raise Conflict("已安装目录含新增内容")
     files = {MARKER: raw}
@@ -305,7 +308,8 @@ def _configure(source: Path | None, home: Path, cli: Path | None, check: bool = 
         result["expert"] = bool(payload or expert)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         result["warnings"].append(f"已跳过董事长办公室（{exc}）")
-    return _commit(home, changes, result, remember=source is not None and not check)
+    # 卸载和安装一样，需支持管理器在最后一步失败时原样恢复。
+    return _commit(home, changes, result, remember=not check)
 
 
 def install(source: Path, home: Path, cli: Path) -> dict:

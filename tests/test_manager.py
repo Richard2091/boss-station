@@ -71,6 +71,11 @@ def uninstall(home):
     def stop(self):
         self.control.unlink(missing_ok=True)
 
+    def use_bundled_integration(self):
+        shutil.copytree(MAC / 'workbuddy', self.source / 'workbuddy', dirs_exist_ok=True)
+        shutil.copyfile(MAC / 'integration.py', self.source / 'installer/integration.py')
+        self.make_manifest()
+
     def run_manager(self, action, *options, ok=True):
         p = subprocess.run([sys.executable, '-I', '-B', str(self.manager), action, '--test-python', sys.executable,
                             '--yes', '--no-autostart', '--no-browser', *options], env=self.env, cwd=self.home,
@@ -112,6 +117,111 @@ def uninstall(home):
         (self.wb / '模拟异常').unlink()
         self.run_manager('doctor')
         self.run_manager('uninstall')
+
+    def test_finder_metadata_does_not_disable_updates_or_uninstall(self):
+        self.use_bundled_integration()
+        self.run_manager('install', '--no-start', '--port', '48205')
+        release = (self.app / 'current').resolve()
+        skill = self.wb / 'skills/boss-station'
+        expert = self.wb / 'plugins/marketplaces/my-experts/plugins/chairman-office'
+        for folder in (release / 'web', skill, expert / 'agents'):
+            (folder / '.DS_Store').write_bytes(b'Finder')
+        # 让安装器实际替换两个带有访达文件的目录。
+        for rel in ['skills/boss-station/SKILL.md', 'experts/chairman-office/agents/strategy-advisor.md']:
+            with (self.source / 'workbuddy' / rel).open('ab') as handle:
+                handle.write(b'\n')
+        self.make_manifest()
+        result = self.run_manager('install', '--no-start')
+        self.assertFalse(result['warnings'])
+        self.assertEqual(len(result['skills']), 9)
+        self.assertTrue(result['expert'])
+        for folder in (skill, expert / 'avatars'):
+            (folder / '.DS_Store').write_bytes(b'Finder')
+        self.assertFalse(self.run_manager('uninstall')['warnings'])
+        for folder in (release, skill, expert):
+            self.assertFalse(folder.exists())
+
+    def test_finder_named_links_and_directories_are_not_disposable(self):
+        self.use_bundled_integration()
+        self.run_manager('install', '--no-start', '--port', '48206')
+        release = (self.app / 'current').resolve()
+        skill = self.wb / 'skills/boss-station'
+        expert = self.wb / 'plugins/marketplaces/my-experts/plugins/chairman-office'
+        user_file = self.home / '客户文件'
+        user_file.write_bytes(b'keep')
+        for folder in (release / 'web', skill):
+            (folder / '.DS_Store').symlink_to(user_file)
+        (expert / 'agents/.DS_Store').mkdir()
+        result = self.run_manager('uninstall')
+        self.assertEqual(len(result['warnings']), 3)
+        self.assertTrue((skill / '.DS_Store').is_symlink())
+        self.assertTrue((release / 'web/.DS_Store').is_symlink())
+        self.assertTrue((expert / 'agents/.DS_Store').is_dir())
+        self.assertEqual(user_file.read_bytes(), b'keep')
+
+    def test_corrupt_service_marker_can_be_diagnosed_and_repaired(self):
+        self.run_manager('install', '--no-start', '--port', '48207')
+        invalid = [b'{', b'{"instance":"bad"}', b'{"port":1,"instance":"0123456789abcdef0123456789abcdef"}']
+        self.control.write_bytes(invalid[0])
+        report = self.run_manager('doctor', ok=False)
+        self.assertIn('service.json', report['error'])
+        self.assertEqual(self.control.read_bytes(), invalid[0])
+        self.assertTrue(self.run_manager('open')['warnings'])
+        self.assertEqual(self.run_manager('doctor')['port'], 48207)
+        self.control.write_bytes(invalid[1])
+        self.assertTrue(self.run_manager('install', '--no-start')['warnings'])
+        self.control.write_bytes(invalid[2])
+        self.assertTrue(self.run_manager('uninstall')['warnings'])
+        self.assertFalse(self.control.exists())
+        self.assertCountEqual([p.read_bytes() for p in self.control.parent.glob('service-invalid-*.json')], invalid)
+
+    def test_uninstall_failure_preserves_assistant_and_program(self):
+        self.use_bundled_integration()
+        self.run_manager('install', '--no-start', '--port', '48208')
+        spec = importlib.util.spec_from_file_location('macos_manager', self.manager)
+        manager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(manager)
+        args = mock.Mock(port=48208, test_python=sys.executable, yes=True, no_workbuddy=False)
+        with mock.patch.dict(os.environ, self.env):
+            app = manager.Manager(args, dict(warnings=[]))
+        app.load()
+        app.native = True
+        app.launchctl = mock.Mock(side_effect=[False, True])
+        app.meta['autostart'] = True
+        login = plistlib.dumps({'EnvironmentVariables': {'BOSS_STATION_INSTANCE': '5' * 32}})
+        app.write_managed(app.plist, login, app.meta)
+        app.undo.clear()
+        original = {p: p.read_bytes() for p in self.wb.rglob('*') if p.is_file()}
+        release = app.current.resolve()
+        with self.assertRaisesRegex(RuntimeError, '登录项仍在运行'):
+            app.uninstall()
+        self.assertTrue(app.plist.exists())
+        self.assertTrue(app.marker.exists())
+        self.assertEqual(app.current.resolve(), release)
+        self.assertEqual(original, {p: p.read_bytes() for p in self.wb.rglob('*') if p.is_file()})
+        app.launchctl = mock.Mock(return_value=True)
+        app.await_service = mock.Mock()
+        # 模拟助手已经移除，清理程序标记时遇到权限错误。
+        unlink = Path.unlink
+
+        def deny_marker(path, *args, **kwargs):
+            if path == app.marker:
+                raise PermissionError('模拟无权删除安装标记')
+            return unlink(path, *args, **kwargs)
+
+        spec = importlib.util.spec_from_file_location('test_uninstall_integration', self.manager.with_name('integration.py'))
+        companion = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(companion)
+        with mock.patch.object(manager, 'integration', return_value=companion), mock.patch.object(Path, 'unlink', deny_marker):
+            with self.assertRaisesRegex(PermissionError, '模拟无权删除安装标记'):
+                app.uninstall()
+        self.assertTrue(app.marker.exists())
+        self.assertEqual(app.plist.read_bytes(), login)
+        app.launchctl.assert_called_with('bootstrap', app.domain, str(app.plist))
+        app.await_service.assert_called_once_with('5' * 32)
+        self.assertFalse(app.out['warnings'])
+        self.assertEqual(app.current.resolve(), release)
+        self.assertEqual(original, {p: p.read_bytes() for p in self.wb.rglob('*') if p.is_file()})
 
     def test_rollback_bad_homepage(self):
         self.wb.mkdir()

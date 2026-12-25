@@ -232,6 +232,11 @@ class Manager:
         manifest = read_json(release / 'manifest.json')
         for path in release.rglob('*'):
             rel = path.relative_to(release).as_posix()
+            if path.name == '.DS_Store':
+                if not path.is_symlink() and path.is_file():
+                    continue
+                self.warn(f'版本目录含有新增或修改的文件，已完整保留 {release}。')
+                return
             if rel in (MARK, 'manifest.json') or (rel.startswith('python/') and not self.args.test_python):
                 continue
             if path.is_symlink() or (not path.is_dir() and manifest['files'].get(rel) != digest(path)):
@@ -322,10 +327,33 @@ class Manager:
         if not result.get('ok'):
             raise RuntimeError(result.get('error') or '工作助手配置未通过检查。')
 
-    def running(self, instance=None):
+    def service_info(self, *, repair=False):
+        # 此文件只是看板的存活标记，不是业务资料。诊断不改动它，修复前保留原件。
+        if self.control.is_symlink() or (self.control.exists() and not self.control.is_file()):
+            raise RuntimeError('本机服务标记不是普通文件，已保留。请检查 ' + str(self.control))
         try:
             info = read_json(self.control)
-            if not info.get('instance') or (instance and instance != info['instance']):
+            port = info.get('port')
+            if (not isinstance(info.get('instance'), str) or not re.fullmatch('[0-9a-f]{32}', info['instance'])
+                    or not isinstance(port, int) or not PORT_MIN <= port <= 65535):
+                raise ValueError('本机服务标记异常。')
+            return info
+        except FileNotFoundError:
+            return None
+        except ValueError as err:
+            if not repair:
+                raise RuntimeError(f'本机服务标记 {self.control} 已损坏，请运行“打开老板工作台”修复。') from err
+            saved = self.logs / ('service-invalid-' + uuid.uuid4().hex + '.json')
+            self.control.rename(saved)
+            self.warn(f'已将损坏的本机服务标记保留在 {saved}。')
+            # 旧服务每半秒检查一次标记，给它留出正常退出的时间。
+            time.sleep(0.6)
+            return None
+
+    def running(self, instance=None):
+        try:
+            info = self.service_info()
+            if not info or (instance and instance != info['instance']):
                 return None
             health = request(info['port'], '/health')
             if (health.get('status') == 'ok' and health.get('app') == 'boss-station' and health.get('local_only') and
@@ -337,13 +365,9 @@ class Manager:
 
     def stop(self, instance=None):
         # 只使用当前安装目录下的控制文件，绝不按进程名或端口结束进程。
-        if not self.control.is_file():
+        info = self.service_info(repair=True)
+        if not info or (instance and instance != info['instance']):
             return
-        info = read_json(self.control)
-        if instance and instance != info.get('instance'):
-            return
-        if not re.fullmatch('[0-9a-f]{32}', str(info.get('instance', ''))):
-            raise RuntimeError('本机服务标记异常，已保留原文件。')
         self.control.unlink(missing_ok=True)
         for _ in range(50):
             try:
@@ -396,8 +420,17 @@ class Manager:
             self.warn('原登录项已被移动或修改，已保留。')
             return False
         self.remember(self.plist)
-        self.bootout()
-        self.plist.unlink(missing_ok=True)
+        try:
+            self.bootout()
+        except Exception:
+            self.undo.pop(self.plist, None)
+            raise
+        try:
+            self.plist.unlink(missing_ok=True)
+        except OSError:
+            if not self.launchctl('bootstrap', self.domain, str(self.plist)):
+                self.warn('未恢复登录项。')
+            raise
         return True
 
     def start(self, meta, *, register=False, port=None):
@@ -522,6 +555,8 @@ class Manager:
             detached = self.detach()
             if prior:
                 self.stop()
+            else:
+                self.service_info(repair=True)
             self.switch(target)
             switched = True
             self.verify_cli()
@@ -547,6 +582,7 @@ class Manager:
         if not self.meta or not self.current.is_dir():
             raise RuntimeError('未找到已安装的工作台，请先运行“安装老板工作台”。')
         self.verify_cli()
+        self.service_info(repair=self.args.action == 'open')
         service = self.running()
         if self.args.action == 'open' and not service:
             self.start(self.meta, port=self.args.port)
@@ -568,11 +604,22 @@ class Manager:
             if not sys.stdin.isatty() or input('卸载工作台并保留所有本机资料？输入“卸载”确认：').strip() != '卸载':
                 raise RuntimeError('已取消操作。')
         versions = [self.release_path(name) for name in self.meta['versions']]
-        if self.meta.get('workbuddy_managed') and not self.args.no_workbuddy:
-            self.integrate(integration().uninstall(self.wb))
-        self.detach()
-        self.stop()
-        self.switch(None)
+        prior = self.release_path(self.meta['release'])
+        previous = self.running()
+        detached = managed = switched = False
+        try:
+            detached = self.detach()
+            self.stop()
+            if self.meta.get('workbuddy_managed') and not self.args.no_workbuddy:
+                result = integration().uninstall(self.wb)
+                managed = bool(result.get('changed'))
+                self.integrate(result)
+            self.switch(None)
+            switched = True
+            self.marker.unlink()
+        except Exception:
+            self.restore(prior, {}, detached, previous, managed, switched)
+            raise
         for path in (self.cli, self.root / OPEN, self.root / DIAGNOSE, self.desktop):
             try:
                 if str(path) in self.meta.get('files', {}):
@@ -585,9 +632,8 @@ class Manager:
         for release in versions:
             try:
                 self.remove_release(release.name)
-            except (OSError, ValueError, KeyError):
+            except (OSError, ValueError, KeyError, RuntimeError):
                 self.warn(f'无法完整核对程序文件，已保留 {release}。')
-        self.marker.unlink()
         self.out.update(autostart=False, desktop=False, started=False, data_preserved=True)
         print(f'已卸载。资料仍保存在 {self.data}。', flush=True)
 
