@@ -189,12 +189,142 @@ def uninstall(home):
         self.run_manager('install', '--port', '48202')
         old = (self.app / 'current').resolve()
         (self.wb / '模拟异常').touch()
-        self.run_manager('install', '--port', '48202', ok=False)
+        failed = self.run_manager('install', '--port', '48202', ok=False)
+        self.assertEqual(failed['workbuddy_status'], 'failed')
         self.assertTrue((self.wb / '已回退').exists())
         self.assertEqual((self.app / 'current').resolve(), old)
         (self.wb / '模拟异常').unlink()
         self.run_manager('doctor')
         self.run_manager('uninstall')
+
+    def test_native_home_must_match_account_unless_explicitly_isolated(self):
+        import pwd
+        spec = importlib.util.spec_from_file_location('macos_manager', self.manager)
+        manager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(manager)
+        actual = self.home.parent / '模拟的真实账号'
+        args = mock.Mock(test_python=None, port=None, no_autostart=False, no_browser=False)
+        with mock.patch.object(sys, 'platform', 'darwin'), mock.patch.object(os, 'getuid', return_value=501), \
+                mock.patch.object(pwd, 'getpwuid', return_value=mock.Mock(pw_dir=str(actual))), \
+                mock.patch.dict(os.environ, self.env):
+            self.assertTrue(manager.check_platform(args, actual))
+            for no_autostart, no_browser, wb in ((False, False, self.wb), (True, False, self.wb),
+                                                 (False, True, self.wb), (True, True, ''),
+                                                 (True, True, actual / '.workbuddy'), (True, True, self.home)):
+                args.no_autostart, args.no_browser = no_autostart, no_browser
+                os.environ['WORKBUDDY_CONFIG_DIR'] = str(wb)
+                with self.assertRaisesRegex(RuntimeError, '请切换到本机登录账号'):
+                    manager.Manager(args, dict(warnings=[]))
+            os.environ['WORKBUDDY_CONFIG_DIR'] = str(self.wb)
+            self.assertFalse(manager.Manager(args, dict(warnings=[])).native)
+            self.assertFalse(self.app.exists())
+            self.assertFalse(actual.exists())
+
+    def test_conflicting_skills_still_allow_guides_brief_and_reinstall(self):
+        self.use_bundled_integration()
+        for skill in (self.source / 'workbuddy/skills').iterdir():
+            file = self.wb / 'skills' / skill.name / 'SKILL.md'
+            file.parent.mkdir(parents=True)
+            file.write_text('客户技能 ' + skill.name, encoding='utf8')
+        original = {p: p.read_bytes() for p in self.wb.rglob('*') if p.is_file()}
+        self.assertEqual(len(original), 9)
+        first = self.run_manager('install', '--port', '48210')
+        self.assertIn('本机命令', str(first['warnings']))
+        self.assertTrue(first['started'])
+        self.assertFalse(first['skills'])
+        self.assertFalse(first['expert'])
+        self.assertFalse(json.loads((self.app / '.installed-by-boss-station').read_bytes())['workbuddy_managed'])
+
+        def query(*args):
+            return json.loads(subprocess.check_output([first['cli'], *args], env=self.env, timeout=30))
+
+        guides = query('knowledge', 'list', '--category', '使用指南')
+        self.assertTrue(any(doc['id'] == 'guide-start' for doc in guides['documents']))
+        self.assertEqual(guides['count'], first['guides'])
+        self.assertEqual(query('brief', '--kind', 'morning')['kind'], 'morning')
+        for result in (first, self.run_manager('doctor'), self.run_manager('open'),
+                       self.run_manager('install', '--port', '48210')):
+            self.assertEqual(result['workbuddy_status'], 'cli_only')
+            self.assertEqual(result['port'], 48210)
+            self.assertIn('本机命令', str(result['warnings']))
+        self.run_manager('uninstall')
+        self.assertEqual(original, {p: p.read_bytes() for p in self.wb.rglob('*') if p.is_file()})
+        self.assertFalse((self.wb / 'plugins').exists())
+
+    def test_upgrade_with_conflicts_keeps_uninstall_ownership(self):
+        self.use_bundled_integration()
+        first = self.run_manager('install', '--no-start', '--port', '48211')
+        self.assertEqual(first['workbuddy_status'], 'configured')
+        skill = self.wb / 'skills/boss-schedule/SKILL.md'
+        skill.write_bytes(b'customer')
+        partial = self.run_manager('install', '--no-start')
+        self.assertEqual(partial['workbuddy_status'], 'partial')
+        self.assertEqual(len(partial['skills']), 8)
+        skipped = self.run_manager('install', '--no-start', '--no-workbuddy')
+        self.assertEqual(skipped['workbuddy_status'], 'skipped')
+        self.assertEqual(self.run_manager('open')['workbuddy_status'], 'skipped')
+        original = self.wb / '客户备份'
+        skills = self.wb / 'skills'
+        skills.rename(original)
+        skills.symlink_to(original, target_is_directory=True)
+        result = self.run_manager('install', '--port', '48211')
+        self.assertEqual(result['workbuddy_status'], 'cli_only')
+        self.assertEqual(self.run_manager('doctor')['workbuddy_status'], 'cli_only')
+        self.assertTrue(skills.is_symlink())
+        self.assertEqual(skill.read_bytes(), b'customer')
+        skills.unlink()
+        original.rename(skills)
+        self.run_manager('uninstall')
+        self.assertEqual(list(skills.iterdir()), [skill.parent])
+        self.assertEqual(skill.read_bytes(), b'customer')
+        self.assertFalse((self.wb / 'plugins/marketplaces/my-experts/plugins/chairman-office').exists())
+
+    def test_broken_template_is_fatal_even_when_assistant_path_is_unavailable(self):
+        self.use_bundled_integration()
+        self.wb.write_bytes(b'customer')
+        (self.source / 'workbuddy/skills/boss-schedule/SKILL.md').write_bytes(b'invalid')
+        self.make_manifest()
+        failed = self.run_manager('install', '--no-start', '--port', '48212', ok=False)
+        self.assertEqual(failed['workbuddy_status'], 'failed')
+        self.assertIn('模板校验失败', str(failed['warnings']))
+        self.assertFalse((self.app / '工作台').exists())
+        self.assertFalse((self.app / 'current').exists())
+        self.assertEqual(self.wb.read_bytes(), b'customer')
+
+    def test_fallback_after_write_failure_requires_confirmed_rollback(self):
+        self.use_bundled_integration()
+        with self.manager.with_name('integration.py').open('a', encoding='utf8') as file:
+            file.write('''
+apply_file = _apply
+def _apply(home, change):
+    if change.name == SKILLS[1] or (change.after is None and (home / '阻止撤销').exists()):
+        raise PermissionError('模拟写入失败')
+    apply_file(home, change)
+''')
+        self.make_manifest()
+        first = self.run_manager('install', '--port', '48214')
+        self.assertEqual(first['workbuddy_status'], 'cli_only')
+        self.assertIn('模拟写入失败', str(first['warnings']))
+        self.assertFalse(list(self.wb.glob('skills/*')))
+        old = (self.app / 'current').resolve()
+        (self.wb / '阻止撤销').touch()
+        failed = self.run_manager('install', '--port', '48214', ok=False)
+        self.assertEqual(failed['workbuddy_status'], 'failed')
+        self.assertIn('无法回退', str(failed['warnings']))
+        self.assertEqual((self.app / 'current').resolve(), old)
+        self.assertEqual(self.run_manager('doctor')['port'], 48214)
+        self.run_manager('uninstall')
+
+    def test_unexpected_partial_verification_still_rolls_back(self):
+        self.wb.mkdir()
+        with self.manager.with_name('integration.py').open('a', encoding='utf8') as file:
+            file.write("\ndef verify(*args):\n    return {'ok':True, 'skills':['测试'], 'expert':False}\n")
+        self.make_manifest()
+        failed = self.run_manager('install', '--no-start', '--port', '48213', ok=False)
+        self.assertEqual(failed['workbuddy_status'], 'failed')
+        self.assertIn('刚安装的内容不一致', failed['error'])
+        self.assertTrue((self.wb / '已回退').exists())
+        self.assertFalse((self.app / '工作台').exists())
 
     def test_finder_metadata_does_not_disable_updates_or_uninstall(self):
         self.use_bundled_integration()

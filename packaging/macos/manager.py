@@ -29,6 +29,7 @@ FLAGS = ['-I', '-B', '-X', 'utf8']
 OPEN = '打开老板工作台.command'
 DIAGNOSE = '诊断老板工作台.command'
 PORT_MIN = 1024
+CLI_ONLY_NOTICE = '工作助手配置已保留。可让工作助手按随包说明使用本机命令查询知识库和生成晨报。'
 
 
 def report(message, *, file=None):
@@ -142,6 +143,12 @@ def check_platform(args, home):
             raise ValueError('请指定当前测试解释器的绝对路径。')
     elif sys.platform != 'darwin' or os.getuid() == 0:
         raise RuntimeError('请在苹果电脑上使用自己的普通账号操作。')
+    elif home != actual_home:
+        # 仅独立验收允许临时用户目录，且不能写入登录项、打开浏览器或沿用真实助手目录。
+        wb = Path(os.environ.get('WORKBUDDY_CONFIG_DIR', ''))
+        if not (args.no_autostart and args.no_browser and home != Path('/') and wb.is_absolute()
+                and home in wb.resolve().parents and not actual_home.is_relative_to(home)):
+            raise RuntimeError('当前用户目录与本机账号不一致，请切换到本机登录账号后重新运行安装包。')
     return sys.platform == 'darwin' and home == actual_home
 
 
@@ -571,9 +578,14 @@ class Manager:
                 pass
             self.warn('未能自动打开浏览器，请在浏览器中访问上面提供的地址。')
 
-    def verify_workbuddy(self, source):
+    def verify_workbuddy(self, source, expected=None):
+        self.out['workbuddy_status'] = 'failed'
         result = integration().verify(source, self.wb, self.cli)
         self.integrate(result)
+        if expected is not None and (result.get('skills') != expected.get('skills') or
+                                     result.get('expert') != expected.get('expert')):
+            raise RuntimeError('工作助手配置与刚安装的内容不一致，请检查后重新安装。')
+        self.out['workbuddy_status'] = 'partial' if result.get('warnings') or not result.get('expert') else 'configured'
 
     def restore(self, old, meta, detached, running, changed, switched):
         def attempt(fn):
@@ -624,8 +636,6 @@ class Manager:
         self.out.update(version=meta['version'], build=meta['build'])
         managed = switched = detached = False
         previous = self.running()
-        if not self.native and not self.args.test_python and not (self.args.no_autostart and self.args.no_browser):
-            self.warn('当前是独立用户目录，已跳过登录项和浏览器。请用当前登录账号运行安装包。')
         try:
             self.prepare(target, manifest)
             report('正在准备知识库和本机资料…')
@@ -634,13 +644,24 @@ class Manager:
             self.plan = dict(owner=OWNER, prior=self.meta.get('release'), target=target.name, files={})
             self.write_scripts(meta)
             self.checkpoint()
-            if not self.args.no_workbuddy:
+            if self.args.no_workbuddy:
+                self.out['workbuddy_status'] = 'skipped'
+            else:
                 report('正在配置工作助手技能和专家…')
+                self.out['workbuddy_status'] = 'failed'
                 result = integration().install(target, self.wb, self.cli)
                 managed = bool(result.get('changed'))
-                self.integrate(result)
-                meta['workbuddy_managed'] = True
-                self.verify_workbuddy(target)
+                if result.get('can_fallback') is True and result.get('ok') is False and not managed:
+                    for message in result.get('warnings', []):
+                        self.warn(message)
+                    self.warn(CLI_ONLY_NOTICE)
+                    self.out['workbuddy_status'] = 'cli_only'
+                else:
+                    self.integrate(result)
+                    self.verify_workbuddy(target, result)
+                    meta['workbuddy_managed'] = True
+            # 运行方式与卸载归属分开保存。升级时即使跳过登记也要能卸载旧的受管文件。
+            meta['workbuddy_status'] = self.out['workbuddy_status']
             self.checkpoint()
             detached = self.detach()
             if prior:
@@ -686,7 +707,12 @@ class Manager:
             self.start(self.meta, port=self.args.port)
         else:
             self.check_service(service, self.meta)
-        if self.meta.get('workbuddy_managed') and not self.args.no_workbuddy:
+        if self.args.no_workbuddy or self.meta.get('workbuddy_status') == 'skipped':
+            self.out['workbuddy_status'] = 'skipped'
+        elif self.meta.get('workbuddy_status') == 'cli_only':
+            self.out['workbuddy_status'] = 'cli_only'
+            self.warn(CLI_ONLY_NOTICE)
+        elif self.meta.get('workbuddy_managed'):
             try:
                 self.verify_workbuddy(self.current.resolve())
             except Exception as err:
@@ -780,7 +806,8 @@ def main():
         parser.add_argument('--' + option, action='store_true')
     args = parser.parse_args()
     out = dict(ok=False, action=args.action, version='', build='', started=False, url='', port=None,
-               warnings=[], skills=[], expert=False, desktop=False, autostart=False, browser_open_requested=False)
+               warnings=[], skills=[], expert=False, workbuddy_status='not_checked', desktop=False,
+               autostart=False, browser_open_requested=False)
     try:
         manager = Manager(args, out)
         if args.action == 'install':

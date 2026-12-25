@@ -248,10 +248,53 @@ class IntegrationTest(unittest.TestCase):
         with mock.patch.object(wb, "_apply", side_effect=fail_on_manifest):
             result = self.install()
         self.assertFalse(result["ok"])
+        self.assertTrue(result["can_fallback"])
+        self.assertFalse(result["changed"])
         self.assertIn("测试写入失败", str(result["warnings"]))
         self.assertEqual(self.market.read_bytes(), old)
         self.assertFalse(self.expert.exists())
         self.assertEqual(list(self.home.glob("skills/*")), [])
+
+    def test_fallback_requires_unchanged_or_fully_restored_files(self):
+        apply = wb._apply
+
+        def interrupted(home, change):
+            if change.name == wb.SKILLS[1] or change.after is None:
+                raise PermissionError("模拟写入和撤销失败")
+            apply(home, change)
+
+        with mock.patch.object(wb, "_apply", side_effect=interrupted):
+            result = self.install()
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["can_fallback"])
+        self.assertIn("无法回退", str(result["warnings"]))
+        self.assertTrue((self.home / "skills" / wb.SKILLS[0]).is_dir())
+
+        def late_failure(home, change):
+            apply(home, change)
+            raise PermissionError("模拟已写入后清理失败")
+
+        with mock.patch.object(wb, "_apply", side_effect=late_failure):
+            result = self.install()
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["can_fallback"])
+        self.assertIn("无法确认", str(result["warnings"]))
+        self.assertTrue((self.home / "skills" / wb.SKILLS[1]).is_dir())
+
+    def test_unwritable_configuration_only_allows_install_fallback(self):
+        with mock.patch.object(wb, "_apply", side_effect=PermissionError("模拟只读目录")):
+            result = self.install()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["can_fallback"])
+        self.assertFalse(self.home.exists())
+        with mock.patch.object(wb, "_apply", side_effect=ValueError("模拟异常")):
+            self.assertFalse(self.install()["can_fallback"])
+        self.assertTrue(self.install()["ok"])
+        with mock.patch.object(wb, "_apply", side_effect=PermissionError("模拟只读目录")):
+            result = wb.uninstall(self.home)
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["can_fallback"])
+        self.assertTrue(self.check()["ok"])
 
     def test_invalid_or_foreign_registration(self):
         self.prepare_market()
@@ -268,7 +311,11 @@ class IntegrationTest(unittest.TestCase):
     def test_no_skills_available_does_not_register(self):
         for skill in wb.SKILLS:
             (self.home / "skills" / skill).mkdir(parents=True)
-        self.assertFalse(self.install()["ok"])
+        result = self.install()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["can_fallback"])
+        self.assertFalse(self.check()["can_fallback"])
+        self.assertFalse(wb.install(self.root, self.home, self.cli)["can_fallback"])
         self.assertFalse(self.market.exists())
         self.assertFalse(self.expert.exists())
 
@@ -280,7 +327,9 @@ class IntegrationTest(unittest.TestCase):
             (self.home / "skills").symlink_to(other, target_is_directory=True)
         except OSError:
             self.skipTest("此系统不支持创建测试链接")
-        self.assertFalse(self.install()["ok"])
+        result = self.install()
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["can_fallback"])
         self.assertEqual(list(other.iterdir()), [])
         self.assertTrue((self.home / "skills").is_symlink())
 

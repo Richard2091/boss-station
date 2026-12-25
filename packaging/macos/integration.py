@@ -239,7 +239,8 @@ def _apply(home: Path, change: Change) -> None:
 
 
 def _result() -> dict:
-    return {"ok": False, "warnings": [], "skills": [], "expert": False, "changed": False}
+    return {"ok": False, "warnings": [], "skills": [], "expert": False, "changed": False,
+            "can_fallback": False}
 
 
 def _undo(home: Path, changes: list[Change]) -> dict:
@@ -259,7 +260,7 @@ def rollback(home: Path) -> dict:
     return _undo(home, _last.pop(home, []))
 
 
-def _commit(home: Path, changes: list[Change], result: dict, remember: bool) -> dict:
+def _commit(home: Path, changes: list[Change], result: dict, *, installing: bool) -> dict:
     done = []
     try:
         for change in changes:
@@ -268,10 +269,20 @@ def _commit(home: Path, changes: list[Change], result: dict, remember: bool) -> 
     except (OSError, ValueError) as exc:
         result.update(skills=[], expert=False, ok=False)
         result["warnings"].append(f"未能完成工作助手配置（{exc}）")
-        result["warnings"].extend(_undo(home, done)["warnings"])
+        undo = _undo(home, done)
+        result["warnings"].extend(undo["warnings"])
+        if installing and undo["ok"] and isinstance(exc, (OSError, Conflict)):
+            # 出错的那一步也可能已替换文件（例如清理临时目录时失败）。
+            # 只有连同该步全都能读回原值时，才允许安装器改用本机命令。
+            try:
+                result["can_fallback"] = all(_read(home, c.name) == c.before for c in [*done, change])
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+            if not result["can_fallback"]:
+                result["warnings"].append("无法确认工作助手配置已恢复原样，请检查后再试。")
         return result
     result.update(ok=True, changed=bool(done))
-    if remember and done:
+    if done:
         _last[home] = done
     return result
 
@@ -295,10 +306,11 @@ def _configure(source: Path | None, home: Path, cli: Path | None, check: bool = 
                 changes.append(Change(name, current, new))
             if current or new:
                 result["skills"].append(name)
-        except (OSError, ValueError) as exc:
+        except (OSError, Conflict) as exc:
             result["warnings"].append(f"已跳过技能 {name}（{exc}）")
     if source is not None and not result["skills"]:
         result["warnings"].append("没有可用的工作台技能，已保留原有配置")
+        result["can_fallback"] = not check
         return result
     try:
         expert = _expert_changes(home, payload.get(EXPERT))
@@ -309,7 +321,7 @@ def _configure(source: Path | None, home: Path, cli: Path | None, check: bool = 
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         result["warnings"].append(f"已跳过董事长办公室（{exc}）")
     # 卸载和安装一样，需支持管理器在最后一步失败时原样恢复。
-    return _commit(home, changes, result, remember=not check)
+    return _commit(home, changes, result, installing=source is not None and not check)
 
 
 def install(source: Path, home: Path, cli: Path) -> dict:

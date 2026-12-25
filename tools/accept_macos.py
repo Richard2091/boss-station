@@ -213,6 +213,8 @@ class Acceptance:
         check(not list((self.home / "Library/LaunchAgents").glob("*.plist")), "已禁用的登录项仍被写入")
 
     def verify_install(self, result):
+        check(result.get("workbuddy_status") == "configured" and result.get("started"),
+              "完整安装缺少工作助手配置或启动确认")
         check((self.root / MARKER).is_file() and self.root.resolve() == Path(result["root"]).resolve()
               and self.cli.resolve() == Path(result["cli"]).resolve()
               and self.data.resolve() == Path(result["data"]).resolve(), "安装路径或归属标记错误")
@@ -256,9 +258,19 @@ class Acceptance:
               and not first["pending_drafts"] and not first["intel"]["recent"], "首次安装数据不干净或未初始化指南")
         check(fetch(self.port, "/api/knowledge?id=guide-start")["documents"][0]["content"], "首页指南不可阅读")
         check(not self.call("brief", "--kind", "morning")["data_ready"], "空白晨报不应显示已有报表")
-        self.call("schedule", "add", "--date", "明天", "--time", "09:00", "--end", "10:00", "--title", "商会验收例会")
-        self.call("todo", "add", "--title", "核对验收材料", "--priority", "high", "--due", "明天")
+        event = self.call("schedule", "add", "--date", "明天", "--time", "09:00", "--end", "10:00",
+                          "--title", "商会验收例会")["item"]
+        todo = self.call("todo", "add", "--title", "核对验收材料", "--priority", "high", "--due", "明天")["item"]
+        check(self.call("schedule", "list", "--id", event["id"])["schedule"] == [event]
+              and self.call("todo", "list", "--id", todo["id"])["todos"] == [todo], "无法按编号查阅日程或待办")
+        done = self.call("todo", "add", "--title", "已办验收材料")["item"]
+        self.call("todo", "done", done["id"])
+        evening = self.call("brief", "--kind", "evening")["agenda"]
+        check([r["id"] for r in evening["completed_todos_today"]] == [done["id"]]
+              and [r["id"] for r in evening["schedule"]] == [event["id"]], "晚间回顾遗漏已办事项或明日日程")
         self.call("intel", "add", "--kind", "industry", "--title", "验收公告", "--source", "虚构资料", "--sector", "mining")
+        self.call("intel", "quote", "--name", "验收行情", "--value", "110", "--unit", "元", "--source", "虚构来源",
+                  "--asof", first["agenda"]["date"])
         check(self.call("chamber", "weekly")["upcoming_events"][0]["title"] == "商会验收例会", "商会周报没有日程")
         doc = self.home / "验收 纪要.txt"
         doc.write_text("蓝鲸项目负责人为小明。", encoding="utf-8")
@@ -267,6 +279,9 @@ class Acceptance:
               "资料预览不应保存")
         self.doc_id = self.call(*args)["id"]
         check(self.call(*args)["duplicate"], "重复资料未去重")
+        direct = self.call("knowledge", "list", "--id", self.doc_id)
+        check(direct["count"] == 1 and direct["documents"][0]["content"] == "蓝鲸项目负责人为小明。", "按编号查阅未得到原文")
+        self.call("knowledge", "list", "--id", "", ok=False)
         search = fetch(self.port, "/api/knowledge?" + urllib.parse.urlencode({"q": "蓝鲸"}))
         check(search["count"] == 1 and search["documents"][0]["id"] == self.doc_id and "小明" not in str(search),
               "资料检索失败或泄露了正文")
@@ -285,7 +300,13 @@ class Acceptance:
         confirmed = self.call("draft", "confirm", draft["id"])
         check(confirmed["draft"]["status"] == "confirmed" and "未发送" in confirmed["message"], "确认草稿未注明仅定稿")
         self.call("draft", "reject", draft["id"], ok=False)
-        check("虚构草稿正文" not in str(fetch(self.port, "/api/audit")), "操作记录含草稿原文")
+        check(self.call("draft", "list", "--draft-id", draft["id"])["drafts"] == [confirmed["draft"]],
+              "无法按编号核对已定稿的完整文稿")
+        logs = fetch(self.port, "/api/audit")["audit"]
+        actions = [item["action"] for item in logs]
+        check(all(actions.count(name) == 1 for name in ("新增公司资料", "录入情报", "新增行情", "导入经营报表", "确认草稿")),
+              "预览、重复操作或真实写入产生的操作记录有误")
+        check(not any(s in str(logs) for s in ("虚构草稿正文", "小明", "验收行情", "验收公告")), "操作记录含敏感原文")
         self.verify_records()
 
     def verify_records(self):
@@ -380,13 +401,36 @@ class Acceptance:
         for f in (self.desktop, other):
             f.write_bytes(sentinel)
         result = self.manager("install", "--no-start")
-        check(result.get("warnings") and "boss-schedule" not in result["skills"], "未报告同名技能冲突")
+        check(result.get("workbuddy_status") == "partial" and result.get("warnings")
+              and set(result["skills"]) == SKILLS - {"boss-schedule"}, "未正确报告同名技能冲突")
         check(all(f.read_bytes() == sentinel for f in (self.desktop, other)), "安装覆盖了第三方同名文件")
         self.manager("uninstall")
         check(all(f.read_bytes() == sentinel for f in (self.desktop, other)), "卸载移除了第三方同名文件")
         self.verify_external(False)
         check(path.read_bytes() == saved, "失败恢复后资料发生意外变化")
         print("已验证卸载后重新安装、延迟启动、损坏资料保护与第三方同名文件保留。", flush=True)
+        # 所有技能重名时，仍应能在首次对话中直接执行随包说明里的查询。
+        existing = [self.wb / "skills" / name / "SKILL.md" for name in SKILLS]
+        for f in existing:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(sentinel)
+        result = self.manager("install")
+        check(result.get("workbuddy_status") == "cli_only" and result.get("started") and result["warnings"]
+              and not result["skills"] and not result["expert"], "全部技能冲突时未改用本机命令或错误报告配置成功")
+        self.verify_service(result)
+        self.verify_external(False)
+        team = fetch(self.port, "/api/team")
+        check(not team["installed"] and not any(s["installed"] for s in team["skills"]), "看板将同名文件误报为已安装")
+        check(self.call("knowledge", "list", "--category", "使用指南")["count"] == self.guide_count
+              and self.call("brief", "--kind", "morning")["kind"] == "morning", "技能冲突时首次查询未通过")
+        self.verify_records()
+        check(self.manager("doctor")["workbuddy_status"] == "cli_only", "诊断遗漏本机命令运行状态")
+        self.manager("uninstall")
+        wait_stopped(self.port)
+        self.verify_external(False)
+        check(path.read_bytes() == saved and all(f.read_bytes() == sentinel for f in [self.desktop, *existing]),
+              "全部技能冲突时安装或卸载改写了客户文件")
+        print("已验证全部技能同名时仍能读取指南、生成晨报、打开看板并保留原配置。", flush=True)
 
 
 def main():
