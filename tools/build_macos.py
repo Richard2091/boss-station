@@ -136,9 +136,49 @@ def write_archive(target: Path, payload: dict[str, bytes], version: str, build: 
     return checksum
 
 
+def write_trial(archive: Path, checksum: str, revision: str) -> Path:
+    """单独生成自检包，里面的客户包与发行目录中的文件逐字节相同。"""
+    if not re.fullmatch(r"老板工作台-macOS-[0-9.]+-[0-9a-f]+\.zip", archive.name):
+        raise ValueError("试装包仅接受本次构建的客户包")
+    customer = archive.read_bytes()
+    if digest(customer) != checksum:
+        raise ValueError("客户包在构建后被修改，已停止生成试装包")
+    helper = git("show", revision + ":tools/accept_macos.py")
+    script = git("show", revision + ":tools/试装自检.command").decode("utf-8")
+    guide = git("show", revision + ":tools/试装说明.txt")
+    values = {"ARCHIVE": archive.name, "CHECKSUM": checksum, "HELPER": digest(helper),
+              "ARM64": RUNTIMES["arm64"][1], "INTEL": RUNTIMES["x86_64"][1]}
+    for name, value in values.items():
+        token = f"__{name}__"
+        if script.count(token) != 1:
+            raise ValueError("试装自检脚本缺少唯一的字段 " + name)
+        script = script.replace(token, value)
+    if not script.startswith("#!/bin/bash\n") or "\r" in script or not helper or not guide:
+        raise ValueError("试装自检文件为空或脚本格式有误")
+    folder = "本机试装-请勿转发-" + archive.stem.rsplit("-", 1)[1]
+    target = ROOT / ".local-check" / "试装" / (folder + ".zip")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"试装自检.command": script.encode("utf-8"), "试装说明.txt": guide,
+               "工具/accept_macos.py": helper, "客户包/" + archive.name: customer}
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        output = Path(temp) / target.name
+        with zipfile.ZipFile(output, mode="x") as z:
+            for name, content in payload.items():
+                info = zipfile.ZipInfo(f"{folder}/{name}", date_time=(2026, 12, 15, 0, 0, 0))
+                info.create_system = 3
+                info.external_attr = (stat.S_IFREG | (0o755 if name.endswith(".command") else 0o644)) << 16
+                z.writestr(info, content, compress_type=zipfile.ZIP_STORED if name.endswith(".zip") else zipfile.ZIP_DEFLATED)
+        with zipfile.ZipFile(output) as z:
+            if len(z.infolist()) != len(payload) or any(z.read(f"{folder}/{n}") != data for n, data in payload.items()):
+                raise ValueError("试装包回读失败")
+        output.replace(target)
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--download", action="store_true", help="缓存缺失时下载锁定的双架构运行环境")
+    parser.add_argument("--with-check", action="store_true", help="另存含原始客户包的苹果电脑试装包")
     args = parser.parse_args()
     revision = git("rev-parse", "HEAD").decode().strip()
     build = git("rev-parse", "--short", revision).decode().strip()
@@ -151,6 +191,8 @@ def main():
     target = ROOT / "dist" / f"{NAME}-macOS-{version}-{build}.zip"
     checksum = write_archive(target, payload, version, build)
     print(f"客户包 {target}\n共 {len(payload) + 2} 个文件，{target.stat().st_size:,} 字节\nSHA256 {checksum}")
+    if args.with_check:
+        print(f"本机自检专用 {write_trial(target, checksum, revision)}")
 
 
 if __name__ == "__main__":

@@ -4,12 +4,14 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from tools import accept_macos as qa
@@ -50,6 +52,34 @@ class PackageChecks(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.extract([("工作台/文件.md", 0o100644, ""), ("工作台/文件.MD", 0o100644, "")])
         self.assertFalse((self.base / "解压/错误").exists())
+
+    def test_system_extraction_is_read_only_and_checks_hidden_paths(self):
+        source = self.extract([("工作台/安装.command", 0o100755, "#!/bin/bash\ntrue\n"),
+                               ("工作台/.配置/登记.json", 0o100644, "{}")])
+        copy = self.base / "系统解压"
+        shutil.copytree(source, copy)
+        (copy / ".DS_Store").write_bytes(b"Finder")
+        qa.check_system_copy(source, copy)
+        hidden = copy / ".配置/登记.json"
+        hidden.write_bytes(b"[]")
+        with self.assertRaisesRegex(RuntimeError, "内容不同"):
+            qa.check_system_copy(source, copy)
+        self.assertEqual(hidden.read_bytes(), b"[]")
+        hidden.unlink()
+        with self.assertRaisesRegex(RuntimeError, "文件缺失"):
+            qa.check_system_copy(source, copy)
+        self.assertEqual((copy / ".DS_Store").read_bytes(), b"Finder")
+        if os.name == "posix":
+            hidden.symlink_to(source / ".配置/登记.json")
+            with self.assertRaisesRegex(RuntimeError, "出现链接"):
+                qa.check_system_copy(source, copy)
+            hidden.unlink()
+        hidden.write_bytes(b"{}")
+        # Windows 的挂载目录在 Linux 下也可能忽略执行位，模拟系统拒绝执行的结果。
+        with patch.object(qa.os, "access", return_value=False) as access:
+            with self.assertRaisesRegex(RuntimeError, "脚本不可执行"):
+                qa.check_system_copy(source, copy)
+            access.assert_called_once_with(copy / "安装.command", os.X_OK)
 
     def test_exercise_local_customer_service(self):
         # 先在当前核心上执行同一套业务断言，便于在 Windows 上发现验收器与接口的差异。

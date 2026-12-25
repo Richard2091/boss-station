@@ -1,6 +1,6 @@
 """在全新用户目录中验收已构建的老板工作台压缩包，仅运行可信的本项目构建产物。
 
-在苹果电脑上执行 python3 tools/accept_macos.py dist/*.zip。
+苹果电脑可双击独立试装包内的「试装自检」，或执行 python3 tools/accept_macos.py dist/*.zip。
 在 Linux 上显式追加 --test-python /usr/bin/python3，仅验证跨平台安装与业务流程。
 不登录真实工作助手，不操作真实桌面、浏览器或登录启动项。
 """
@@ -106,6 +106,22 @@ def check_package(source: Path) -> str:
     for name, expected in manifest["files"].items():
         check(hashlib.sha256((source / name).read_bytes()).hexdigest() == expected, f"清单校验失败 {name}")
     return build
+
+
+def check_system_copy(source: Path, system_copy: Path) -> None:
+    """逐项比对系统解压的副本。实际安装测试始终只在验收器新建的临时目录内执行。"""
+    check(system_copy.is_dir() and not system_copy.is_symlink(), "系统解压目录缺失或为链接")
+    for item in source.rglob("*"):
+        rel = item.relative_to(source)
+        actual = system_copy / rel
+        check(not actual.is_symlink(), f"系统解压后出现链接 {rel}")
+        if item.is_dir():
+            check(actual.is_dir(), f"系统解压后缺少目录 {rel}")
+            continue
+        check(actual.is_file() and actual.stat().st_size == item.stat().st_size
+              and actual.read_bytes() == item.read_bytes(), f"系统解压后文件缺失或内容不同 {rel}")
+        if item.suffix in (".sh", ".command"):
+            check(os.access(actual, os.X_OK), f"系统解压后脚本不可执行 {rel}")
 
 
 def fetch(port, path, expected=200):
@@ -437,6 +453,7 @@ def main():
     parser = argparse.ArgumentParser(description="在隔离的用户目录内验收受信任的工作台安装包")
     parser.add_argument("archive", type=Path, help="本项目生成的压缩包")
     parser.add_argument("--test-python", help="仅 Linux 测试时，指定现有解释器的绝对路径")
+    parser.add_argument("--system-copy", type=Path, help="额外核对由苹果系统解压得到的文件夹")
     args = parser.parse_args()
     if sys.platform == "darwin":
         if args.test_python:
@@ -450,6 +467,9 @@ def main():
         base = Path(folder).resolve()
         source = extract(args.archive, base / "解压 目录")
         build = check_package(source)
+        if args.system_copy:
+            check_system_copy(source, args.system_copy)
+            print("系统解压的文件、隐藏目录和脚本执行权限核对通过。", flush=True)
         mode = "跨平台流程模拟" if args.test_python else "苹果电脑原生验收"
         print(f"{mode}，处理器 {platform.machine()}，构建 {build}。已核实两种运行环境的校验值。", flush=True)
         test = Acceptance(source, base / "临时 用户", build, args.test_python)

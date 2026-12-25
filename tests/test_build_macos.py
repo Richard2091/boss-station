@@ -175,6 +175,43 @@ class MacBuild(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), b"incorrect")
         self.network.assert_not_called()
 
+    def test_trial_keeps_exact_archive_outside_customer_folder(self):
+        customer = self.folder / "dist/老板工作台-macOS-2.7.0-abcd123.zip"
+        checksum = build.write_archive(customer, {"web/index.html": b"test"}, "2.7.0", "abcd123")
+        raw = customer.read_bytes()
+        original = build.ROOT
+
+        def source(action, reference):
+            self.assertEqual(action, "show")
+            self.assertTrue(reference.startswith("abc:tools/"))
+            return (original / reference.split(":")[1]).read_bytes().replace(b"\r\n", b"\n")
+
+        with patch.object(build, "ROOT", self.folder), patch.object(build, "git", side_effect=source):
+            output = build.write_trial(customer, checksum, "abc")
+            first = output.read_bytes()
+            self.assertEqual(build.write_trial(customer, checksum, "abc").read_bytes(), first)
+            with self.assertRaises(ValueError):
+                build.write_trial(customer, "0" * 64, "abc")
+            with self.assertRaises(ValueError):
+                build.write_trial(customer.with_name('未确认的包.zip'), checksum, "abc")
+            self.assertEqual(output.read_bytes(), first)
+        self.assertEqual(output.parent, self.folder / ".local-check/试装")
+        self.assertEqual(len(list(customer.parent.iterdir())), 2)
+        self.assertEqual(customer.read_bytes(), raw)
+        with zipfile.ZipFile(output) as z:
+            prefix = output.stem + "/"
+            self.assertEqual(len(z.infolist()), 4)
+            self.assertEqual(z.read(prefix + "客户包/" + customer.name), raw)
+            self.assertIn("暂缓发包", z.read(prefix + "试装说明.txt").decode())
+            helper = z.read(prefix + "工具/accept_macos.py")
+            script = z.read(prefix + "试装自检.command").decode()
+            self.assertEqual((z.getinfo(prefix + "试装自检.command").external_attr >> 16) & 0o777, 0o755)
+            self.assertTrue(script.startswith("#!/bin/bash\n"))
+            self.assertNotIn("\r", script)
+            self.assertNotIn("__", script)
+            for text in (customer.name, checksum, sha(helper), "--system-copy", *(v[1] for v in build.RUNTIMES.values())):
+                self.assertIn(text, script)
+
     def test_archive_readback_failure_keeps_prior_zip_and_checksum(self):
         target = self.folder / "已有版本.zip"
         old = {target: b"previous", target.with_suffix(".zip.sha256"): b"previous checksum"}

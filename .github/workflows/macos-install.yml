@@ -10,6 +10,8 @@ on:
       - "packaging/macos/**"
       - "tools/build_macos.py"
       - "tools/accept_macos.py"
+      - "tools/试装自检.command"
+      - "tools/试装说明.txt"
       - "tests/**"
       - ".github/workflows/macos-install.yml"
 
@@ -45,6 +47,9 @@ jobs:
           test "$(uname -m)" = "${{ matrix.arch }}"
           python3 -m unittest discover -s tests -v
       - name: 构建双架构客户包
-        run: python3 tools/build_macos.py --download
+        run: python3 tools/build_macos.py --download --with-check
       - name: 验证解压、安装、资料读写、重装和卸载
-        run: python3 tools/accept_macos.py dist/老板工作台-macOS-*.zip
+        run: |
+          /usr/bin/ditto -x -k .local-check/试装/*.zip .local-check/系统解压
+          cmp dist/老板工作台-macOS-*.zip .local-check/系统解压/*/客户包/*.zip
+          .local-check/系统解压/*/试装自检.command
