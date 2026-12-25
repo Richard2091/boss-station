@@ -1,0 +1,348 @@
+"""用开发机上的无界面浏览器验收客户看板，不接触个人助手配置或系统剪贴板。
+
+先为开发工具安装 Playwright 和相应浏览器。可从源码或已校验的解压包运行。
+每个引擎的业务测试都使用新目录和独立端口，--preview 仅额外浏览现有的本机预览。
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+import datetime as dt
+import importlib.util
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+from playwright.sync_api import expect, sync_playwright
+
+from accept_macos import check, fetch
+
+PROJECT = Path(__file__).resolve().parents[1]
+PAGES = dict(home="首页", agenda="日程待办", metrics="经营分析", intel="情报雷达",
+             knowledge="公司知识库", drafts="草稿决策", team="专家团队", audit="操作记录")
+APP = "$HOME/Library/Application Support/老板工作台"
+ENTRY = f'"{APP}/工作台"'
+CLIPBOARD = """
+Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+    async writeText(value) {
+        if (window.refuseCopy) throw new Error('已拒绝');
+        window.copied = value;
+    }
+}});
+"""
+
+
+@contextmanager
+def service(root, home):
+    data = home / "data"
+    wb = home / "工作助手"
+    source = root / "packaging/macos" if (root / "packaging/macos/integration.py").is_file() else root
+    module = source / ("integration.py" if source != root else "installer/integration.py")
+    spec = importlib.util.spec_from_file_location("test_integration", module)
+    integration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(integration)
+    result = integration.install(source, wb, home / "工作台")
+    check(result["ok"] and result["expert"] and len(result["skills"]) == 9, "测试配置不完整")
+    instance = uuid.uuid4().hex
+    env = {**os.environ, "BOSS_STATION_LOCAL": "1", "BOSS_STATION_PREVIEW": "1",
+           "BOSS_STATION_DATA": str(data), "WORKBUDDY_CONFIG_DIR": str(wb), "PYTHONUTF8": "1",
+           "BOSS_STATION_INSTANCE": instance}
+    prefix = [sys.executable, "-I", "-B", "-X", "utf8"]
+
+    def cli(*args):
+        reply = subprocess.run([*prefix, str(root / "core/cli.py"), *args], env=env, cwd=home,
+                               capture_output=True, encoding="utf8", timeout=25)
+        check(reply.returncode == 0, f"样本写入失败 {args} {reply.stdout} {reply.stderr}")
+        return json.loads(reply.stdout)
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    control = data / "logs/service.json"
+    proc = subprocess.Popen([*prefix, str(root / "core/desktop.py"), "--strict-port", "--port", str(port)],
+                            env=env, cwd=home, stdin=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 20
+        while not control.is_file() and time.monotonic() < deadline and proc.poll() is None:
+            time.sleep(0.05)
+        check(control.is_file() and fetch(port, "/health")["instance"] == instance, "测试服务未启动")
+        yield port, cli
+    finally:
+        if control.is_file() and json.loads(control.read_bytes()).get("instance") == instance:
+            control.unlink()
+        try:
+            proc.wait(timeout=6)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+
+def seed(cli, home):
+    today = dt.date.today()
+    previous = str(today - dt.timedelta(days=1))
+    for title, start, end in [("经营例会", "09:00", "10:30"), ("材料复核", "10:00", "11:00")]:
+        cli("schedule", "add", "--date", "今天", "--time", start, "--end", end, "--title", title, "--place", "会议室")
+    cli("schedule", "add", "--date", "明天", "--time", "11:00", "--title", "商会交流会")
+    cli("todo", "add", "--title", "核对报表", "--priority", "high", "--due", previous)
+    cli("todo", "add", "--title", "确认来访名单", "--due", "明天")
+    for n in range(14):
+        cli("knowledge", "add", "--title", f"验收资料 {n}", "--text", f"仅供对话查阅 项目代号第{n}号",
+            "--source", "虚构材料", "--category", "技术资料" if n % 2 else "公司资料")
+    for title, kind, sector in [("区域项目进度", "industry", "mining"), ("海外动态", "news", "global")]:
+        cli("intel", "add", "--kind", kind, "--title", title, "--source", "虚构资料", "--sector", sector,
+            "--impact", "high", "--url", "https://example.org/" + kind)
+    for value, date in [("200", previous), ("210", str(today))]:
+        cli("intel", "quote", "--name", "虚构行情", "--value", value, "--unit", "元", "--source", "测试", "--asof", date)
+    for n in range(3):
+        item = cli("draft", "create", "--target", f"验收文稿 {n}", "--text", "会议资料已收到。" * 16 + "末尾私密段落")["draft"]
+        if n:
+            cli("draft", "confirm" if n == 1 else "reject", item["id"])
+    # 即使只记录日程和草稿，也要有足够的操作记录检验翻页。
+    for n in range(12):
+        cli("schedule", "add", "--date", str(today + dt.timedelta(days=10 + n)), "--title", f"后续交流 {n}")
+    report = home / "模拟 经营表.csv"
+    report.write_text("指标,数值,单位,期间,口径,来源\n" + "".join(
+        f"总回款,{n * scale},{unit},2026-{n:02d},{basis},测试报表\n"
+        for unit, basis, scale in [("万元", "到账", 11), ("万美元", "外币", 7)] for n in range(1, 4)), encoding="utf-8")
+    args = ("metrics", "import", "--file", str(report))
+    result = cli(*args, "--digest", cli(*args)["digest"], "--apply")
+    check(result["added"] == 6, "报表未按预期入库")
+
+
+class Dashboard:
+    def __init__(self, browser, port):
+        self.origin = f"http://127.0.0.1:{port}"
+        self.port = port
+        self.errors = []
+        self.page = p = browser.new_page(viewport={"width": 1440, "height": 930}, locale="zh-CN", reduced_motion="reduce")
+        p.set_default_timeout(20000)
+        p.add_init_script(CLIPBOARD)
+        p.on("pageerror", lambda error: self.errors.append(str(error)))
+        p.on("response", lambda r: self.errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+        p.route("**/*", self.local_request)
+        self.loc = p.locator
+        p.goto(self.origin + "/", wait_until="load")
+        self.ready("home")
+
+    def local_request(self, route):
+        if route.request.url.startswith(self.origin + "/") and route.request.method == "GET":
+            route.continue_()
+        else:
+            self.errors.append(f"非本机只读请求 {route.request.method} {route.request.url}")
+            route.abort()
+
+    def ready(self, key):
+        expect(self.loc("nav a[aria-current=page]")).to_have_attribute("data-page", key)
+        expect(self.loc("main")).to_have_attribute("aria-busy", "false")
+        expect(self.loc("#status")).to_have_text("本机已连接")
+        expect(self.loc("main h1")).to_be_visible()
+        expect(self.loc("#location")).to_have_text(PAGES[key])
+        expect(self.page).to_have_title(PAGES[key] + " · 老板工作台")
+
+    def navigate(self, key):
+        if self.loc(".hamburger").is_visible():
+            self.loc(".hamburger").click()
+        self.loc(f'nav a[data-page="{key}"]').click()
+        self.ready(key)
+
+    def copy(self, item, *expected):
+        p = self.page
+        p.evaluate("window.copied = ''")
+        item.click()
+        p.wait_for_function("() => !!window.copied")
+        result = p.evaluate("window.copied")
+        for part in expected:
+            check(part in result, f"复制指令中缺少 {part}")
+        expect(self.loc("#dialog")).not_to_be_visible()
+
+    def finish(self):
+        self.page.close()
+        check(not self.errors, f"看板运行异常 {self.errors}")
+
+    def first_run(self):
+        p = self.page
+        expect(self.loc(".stat")).to_have_count(4)
+        expect(self.loc(".hero")).to_contain_text("从一份晨报开始")
+        expect(self.loc(".stat strong")).to_have_text(["0项", "0项", "0份", "0条"])
+        expect(self.loc("html")).to_have_attribute("data-theme", "light")
+        self.loc("#theme").click()
+        p.reload(wait_until="load")
+        self.ready("home")
+        expect(self.loc("html")).to_have_attribute("data-theme", "dark")
+        self.loc("#theme").click()
+        self.loc('[data-action="morning"]').click()
+        expect(self.loc("#dialog")).to_contain_text("尚未导入经营报表")
+        self.copy(self.loc('#dialog [data-action="copy"]'), ENTRY, "brief --kind morning")
+        p.evaluate("window.refuseCopy = true")
+        self.loc(".quick").first.click()
+        expect(self.loc("#manual")).to_be_visible()
+        check("boss-schedule/SKILL.md" in self.loc("#manual").input_value(), "手动复制框缺少工作台指令")
+        p.keyboard.press("Escape")
+        p.evaluate("window.refuseCopy = false")
+        expect(self.loc("#dialog")).not_to_be_visible()
+        self.loc(".helper").click()
+        self.loc('#dialog a[href*="knowledge"]').click()
+        self.ready("knowledge")
+        expect(self.loc(".document")).to_have_count(7)
+        self.loc(".document summary").first.click()
+        expect(self.loc(".document[open]")).to_contain_text("复制晨报指令")
+        p.keyboard.press("Control+k")
+        self.loc("#lookup").fill("经营分析")
+        self.loc("#lookup").press("Enter")
+        self.ready("metrics")
+        expect(self.loc("main")).to_contain_text("准备第一份经营报表")
+        p.go_back()
+        self.ready("knowledge")
+        p.go_forward()
+        self.ready("metrics")
+        p.evaluate("location.hash = 'missing'")
+        self.ready("home")
+        check(p.url.endswith("#home"), "未知地址未恢复为首页")
+        self.loc(".top-search").click()
+        self.loc("#lookup").fill("晚间回顾")
+        self.copy(self.loc("#choices button"), ENTRY, "brief --kind evening")
+
+    def with_samples(self):
+        p = self.page
+        self.loc("#refresh").click()
+        expect(self.loc(".stat strong")).to_have_text(["2项", "2项", "1份", "2条"])
+        self.loc('[data-action="morning"]').click()
+        expect(self.loc("#dialog")).to_contain_text("时间冲突")
+        expect(self.loc("#dialog")).to_contain_text("较 2026-02 +50.00%")
+        self.loc('#dialog [aria-label="关闭窗口"]').click()
+        self.navigate("agenda")
+        expect(self.loc(".event .danger")).to_have_count(2)
+        self.copy(self.loc('.event [data-action="copy"]').first, "schedule list --id s-0001", str(dt.date.today()))
+        self.loc('.tab[data-value="overdue"]').click()
+        expect(self.loc(".todo-row")).to_have_count(1)
+        self.copy(self.loc('.todo-row [data-action="copy"]'), "todo list --id t-0001")
+        self.loc(".week-strip .day").nth(1).click()
+        expect(self.loc(".event")).to_have_count(1)
+        expect(self.loc(".event")).to_contain_text("商会交流会")
+        self.copy(self.loc('.event [data-action="copy"]'), "schedule list --id s-0003", str(dt.date.today() + dt.timedelta(days=1)))
+        self.loc('[data-action="next"]').click()
+        expect(self.loc("#date")).to_have_value(str(dt.date.today() + dt.timedelta(days=7)))
+        self.loc('[data-action="today"]').click()
+        expect(self.loc("#date")).to_have_value(str(dt.date.today()))
+        self.navigate("metrics")
+        expect(self.loc(".kpi")).to_have_count(2)
+        for unit, expected in [("万美元", "21万美元"), ("万元", "33万元")]:
+            self.loc(".kpi").filter(has_text=unit).first.click()
+            expect(self.loc(".series-data div")).to_have_count(3)
+            expect(self.loc(".series-data")).to_contain_text(expected)
+            expect(self.loc(".chart circle")).to_have_count(3)
+        self.navigate("intel")
+        expect(self.loc(".story")).to_have_count(2)
+        self.loc('[data-value="industry"]').click()
+        expect(self.loc(".story")).to_have_count(1)
+        expect(self.loc(".story")).to_contain_text("区域项目进度")
+        expect(self.loc(".quote")).to_contain_text("+5%")
+        expect(self.loc(".quote circle")).to_have_count(2)
+        self.navigate("knowledge")
+        expect(self.loc(".document")).to_have_count(12)
+        self.loc(".pager button").last.click()
+        expect(self.loc(".document")).to_have_count(9)
+        self.loc('[data-value="技术资料"]').click()
+        expect(self.loc(".document")).to_have_count(7)
+        self.loc("#query").fill("项目代号第3号")
+        self.loc("#query").press("Enter")
+        expect(self.loc(".document")).to_have_count(1)
+        expect(self.loc(".document")).to_contain_text("验收资料 3")
+        self.loc(".document summary").click()
+        expect(self.loc(".document")).not_to_contain_text("仅供对话查阅")
+        check(p.url.endswith("#knowledge"), "内部检索信息进入浏览器历史")
+        check("仅供对话查阅" not in str(fetch(self.port, "/api/knowledge")), "公司资料被直接返回给看板")
+        self.copy(self.loc('.document [data-action="copy"]'), "knowledge list --id k-0004")
+        self.loc('[data-action="reset"]').click()
+        expect(self.loc(".document")).to_have_count(12)
+        self.navigate("drafts")
+        expect(self.loc(".draft-row")).to_have_count(3)
+        self.loc('[data-value="confirmed"]').click()
+        expect(self.loc(".draft-row")).to_have_count(1)
+        expect(self.loc(".draft-row")).to_contain_text("验收文稿 1")
+        expect(self.loc(".draft-row")).not_to_contain_text("末尾私密段落")
+        self.copy(self.loc('.draft-row [data-action="copy"]'), "draft list --draft-id d-0002")
+        self.navigate("team")
+        expect(self.loc(".person img")).to_have_count(11)
+        self.loc(".person img").last.scroll_into_view_if_needed()
+        p.wait_for_function("() => [...document.querySelectorAll('.person img')].every(i=>i.naturalWidth>0)")
+        expect(self.loc(".skill-list .tag")).to_have_text(["已配置"] * 9)
+        self.copy(self.loc('.person [data-action="copy"]').first, "chairman-office-team-lead.md", ENTRY)
+        self.navigate("audit")
+        expect(self.loc(".log-row")).to_have_count(20)
+        self.loc(".pager button").last.click()
+        expect(self.loc(".pager")).to_contain_text("第 2 页")
+        self.copy(self.loc('main [data-action="copy"]'), '诊断老板工作台.command')
+        self.navigate("home")
+        route = "**/api/overview"
+        p.route(route, lambda handle: handle.abort())
+        self.loc("#refresh").click()
+        expect(self.loc("#problem")).to_contain_text("上次读取")
+        expect(self.loc(".stat strong")).to_have_text(["2项", "2项", "1份", "2条"])
+        p.unroute(route)
+        self.loc("#problem button").click()
+        self.ready("home")
+        expect(self.loc("#problem")).not_to_be_visible()
+
+    def widths(self, widths):
+        for width in widths:
+            self.page.set_viewport_size({"width": width, "height": 820})
+            for key in PAGES:
+                self.navigate(key)
+                size = self.page.evaluate("() => document.documentElement.scrollWidth")
+                check(size <= width + 1, f"{PAGES[key]}在 {width} 像素宽时溢出至 {size} 像素")
+                buttons = self.loc('main button, nav a, #top button').evaluate_all("""buttons => buttons.map(
+                    b=>b.getAttribute('aria-label')||b.textContent||'').filter(s=>!s.trim()||/[A-Za-z]/.test(s))""")
+                check(not buttons, f"{PAGES[key]}存在未命名或未中文化的按钮 {buttons}")
+            print(f"通过 {width} 像素宽度下的八页导航和布局检查", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=PROJECT, help="源码或已校验的解压包目录")
+    parser.add_argument("--preview", type=int, help="另行只读检查正在运行的本机预览端口")
+    parser.add_argument("--chromium", type=Path, help="指定测试版浏览器程序")
+    parser.add_argument("--engine", action="append", choices=("chromium", "webkit"))
+    args = parser.parse_args()
+    root = args.root.resolve(strict=True)
+    scratch = PROJECT / ".local-check"
+    scratch.mkdir(exist_ok=True)
+    expect.set_options(timeout=20000)
+    with sync_playwright() as pw:
+        for engine in args.engine or ["chromium", "webkit"]:
+            print(f"开始验收 {engine}", flush=True)
+            opts = {"executable_path": str(args.chromium)} if engine == "chromium" and args.chromium else {}
+            browser = getattr(pw, engine).launch(headless=True, **opts)
+            try:
+                with tempfile.TemporaryDirectory(prefix="看板验收 ", dir=scratch) as tmp:
+                    home = Path(tmp)
+                    with service(root, home) as (port, cli):
+                        board = Dashboard(browser, port)
+                        board.first_run()
+                        seed(cli, home)
+                        board.with_samples()
+                        board.widths((320, 390, 820, 1024, 1440))
+                        board.finish()
+                if args.preview:
+                    health = fetch(args.preview, "/health")
+                    check(health.get("app") == "boss-station" and health.get("local_only"), "预览服务身份不符")
+                    if (root / "build.txt").is_file():
+                        check(health.get("build") == (root / "build.txt").read_text("utf8").strip(), "预览与客户包不同版")
+                    check(fetch(args.preview, "/api/team").get("preview"), "只允许连接独立预览")
+                    board = Dashboard(browser, args.preview)
+                    board.widths((1280,))
+                    board.finish()
+                    print("预览验收通过", health["build"], flush=True)
+            finally:
+                browser.close()
+            print(f"{engine} 验收通过", flush=True)
+
+
+if __name__ == "__main__":
+    main()
