@@ -290,6 +290,89 @@ class Dashboard:
         self.ready("home")
         expect(self.loc("#problem")).not_to_be_visible()
 
+    def long_lists(self, cli, home):
+        # 只扩充验收目录中的虚构样本。用一份完整文件替换，避免后台刷新读到一半。
+        day = dt.date.today()
+        last = str(day + dt.timedelta(days=6))
+        source = home / "data/agenda.json"
+        data = json.loads(source.read_bytes())
+        for n in range(57):
+            data["schedule"].append({"date": str(day + dt.timedelta(days=2+n%4)), "time": "",
+                                     "status": "planned", "title": f"例行安排{n}", "id": f"s-{100+n}"})
+        data["schedule"].append({"id": "s-9999", "title": "第六十一项会议", "date": last, "status": "planned"})
+        for n in range(18):
+            data["todos"].append({"id": f"t-{100+n}", "title": f"跟进{n}", "status": "open",
+                                  "due": str(day+dt.timedelta(days=2)), "priority": "normal"})
+        data["todos"].append({"id": "t-9999", "title": "末页重要待办", "priority": "high", "due": last, "status": "open"})
+        temp = home / "替换样本.json"
+        temp.write_text(json.dumps(data), encoding="utf-8")
+        temp.replace(source)
+        self.loc("#refresh").click()
+        expect(self.loc(".stat strong").nth(1)).to_have_text("21项")
+        expect(self.loc(".day").last).to_have_class("day busy")
+        expect(self.loc(".todo-list")).to_contain_text("末页重要待办")
+        self.loc('.stat[href*="view=todo"]').click()
+        self.ready("agenda")
+        expect(self.loc(".todo-row")).to_have_count(10)
+        for _ in range(2):
+            self.loc('.todos .pager button').last.click()
+        expect(self.loc(".todo-row")).to_have_count(1)
+        self.copy(self.loc('.todo-row [data-action="copy"]'), "todo list --id t-9999")
+        self.loc('[data-action="todoFilter"][data-value="high"]').click()
+        expect(self.loc(".todo-row")).to_have_count(2)
+        expect(self.loc(".todo-list")).to_contain_text("末页重要待办")
+        expect(self.loc(".todos .pager")).to_have_count(0)
+        self.loc('[data-action="todoFilter"][data-value="all"]').click()
+        expect(self.loc(".todos .pager")).to_contain_text("第 1 页")
+        for _ in range(5):
+            self.loc('.weekly .pager button').last.click()
+        expect(self.loc(".week-rows a")).to_have_count(1)
+        expect(self.loc(".week-rows")).to_contain_text("第六十一项会议")
+        self.loc(".week-rows a").click()
+        self.ready("agenda")
+        expect(self.loc("#date")).to_have_value(last)
+        expect(self.loc(".event")).to_contain_text("第六十一项会议")
+        self.loc(".day").nth(2).click()
+        expect(self.loc(".event")).to_have_count(10)
+        self.loc('.daily .pager button').last.click()
+        expect(self.loc(".event")).to_have_count(5)
+        self.loc('[data-action="next"]').click()
+        expect(self.loc("#date")).to_have_value(str(day+dt.timedelta(days=7)))
+        expect(self.loc(".weekly .pager")).to_have_count(0)
+        self.loc('[data-action="today"]').click()
+        expect(self.loc("#date")).to_have_value(str(day))
+        expect(self.loc(".weekly .pager")).to_contain_text("第 1 页")
+        for _ in range(2):
+            self.loc('.todos .pager button').last.click()
+        cli("todo", "done", "t-9999")
+        self.loc("#refresh").click()
+        expect(self.loc(".todos .pager")).to_contain_text("第 2 页，共 2 页")
+        expect(self.loc(".todo-row")).to_have_count(10)
+        expect(self.loc(".todos")).not_to_contain_text("末页重要待办")
+        intel = home / "批量情报.json"
+        extra = [{"kind": "news", "title": f"要闻{n}", "source": "模拟来源", "impact": "high"} for n in range(16)]
+        extra.append({"kind": "industry", "title": "末页行业记录", "source": "模拟来源", "impact": "low"})
+        intel.write_text(json.dumps(extra), encoding="utf-8")
+        cli("intel", "add", "--file", str(intel))
+        cli("intel", "quote", "--name", "待核对行情", "--value", "100", "--unit", "元", "--source", "模拟来源", "--asof", last)
+        self.navigate("intel")
+        expect(self.loc(".story")).to_have_count(10)
+        self.loc(".stories .pager button").last.click()
+        expect(self.loc(".story")).to_have_count(9)
+        self.loc('[data-value="industry"]').click()
+        expect(self.loc(".story")).to_have_count(2)
+        expect(self.loc(".stories")).to_contain_text("末页行业记录")
+        expect(self.loc(".quote").filter(has_text="待核对行情")).to_contain_text("日期在未来，请核对")
+        expect(self.loc(".quote").filter(has_text="虚构行情")).to_contain_text("较上一笔计算")
+        for n in range(8):
+            cli("draft", "create", "--target", f"其他文稿{n}", "--text", "验收用")
+        self.navigate("drafts")
+        self.loc(".drafts .pager button").last.click()
+        expect(self.loc(".draft-row")).to_have_count(1)
+        self.loc('[data-value="confirmed"]').click()
+        expect(self.loc(".draft-row")).to_contain_text("验收文稿 1")
+        print("通过长列表筛选、跨周计数、末页记录办理和刷新后页码恢复检查", flush=True)
+
     def widths(self, widths):
         for width in widths:
             self.page.set_viewport_size({"width": width, "height": 820})
@@ -327,6 +410,7 @@ def main():
                         board.first_run()
                         seed(cli, home)
                         board.with_samples()
+                        board.long_lists(cli, home)
                         board.widths((320, 390, 820, 1024, 1440))
                         board.finish()
                 if args.preview:

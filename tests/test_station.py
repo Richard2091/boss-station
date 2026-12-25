@@ -75,6 +75,25 @@ class Workbench(unittest.TestCase):
         self.run_cli("schedule", "cancel", pairs[1][0])
         self.assertEqual(self.run_cli("brief", "--kind", "morning")["agenda"]["conflicts"], [])
 
+    def test_long_week_and_priority_after_summary_limit(self):
+        self.data.mkdir()
+        day = dt.date.today()
+        later = day + dt.timedelta(days=6)
+        schedule = [{"date": str(day), "title": f"会议{n}", "id": f"s-{n:04d}", "status": "planned"}
+                    for n in range(1, 61)]
+        schedule += [{"date": str(later), "id": f"s-{n}", "time": when, "status": "planned"}
+                     for n, when in enumerate(("11:00", "11:30"), 61)]
+        todos = [{"id": f"t-{n}", "due": str(day + dt.timedelta(days=1))} for n in range(1, 22)]
+        todos.append({"id": "t-22", "priority": "high", "due": str(later)})
+        (self.data / "agenda.json").write_text(json.dumps({"schedule": schedule, "todos": todos}), encoding="utf-8")
+        weekly = self.run_cli("brief", "--kind", "weekly")["agenda"]
+        self.assertEqual(len(weekly["schedule"]), 62)
+        self.assertEqual(weekly["conflicts"], [["s-61", "s-62"]])
+        self.assertEqual(weekly["todos_open"], 22)
+        self.assertEqual(weekly["todos_high"], 1)
+        self.assertIn("t-22", [x["id"] for x in weekly["todos"]])
+        self.assertIn("t-22", [x["id"] for x in self.run_cli("brief")["agenda"]["todos"]])
+
     def test_exact_draft_and_todo_lookup(self):
         closed = self.run_cli("draft", "create", "--target", "甲", "--text", "旧稿")["draft"]["id"]
         self.run_cli("draft", "confirm", closed)
@@ -211,6 +230,69 @@ class Workbench(unittest.TestCase):
         self.assertEqual([e["action"] for e in reversed(audit)], ["录入情报", "调整情报关注清单"])
         self.assertIn("2 条", audit[1]["detail"])
         self.assertNotIn("敏感样本", str(audit))
+
+    def intel_snapshot(self, *, full=False):
+        script = ("import json, os, sys; sys.path.insert(0, os.getcwd()); from core import intel; "
+                  "print(json.dumps(intel.snapshot(full=True) if sys.argv[1] == 'full' else intel.snapshot()))")
+        raw = subprocess.check_output([sys.executable, "-I", "-B", "-X", "utf8", "-c", script,
+                                       "full" if full else "compact"], cwd=self.root, env=self.env, timeout=30)
+        return json.loads(raw)
+
+    def test_intel_snapshot_full_retains_other_categories(self):
+        self.data.mkdir()
+        today = dt.date.today()
+        older = (today - dt.timedelta(days=8)).isoformat()
+        rows = [{"id": f"i-{i:04d}", "kind": "news", "sector": "global", "impact": "mid",
+                 "brief_date": str(today), "created_at": f"{today} 09:{i:02d}:00"} for i in range(1, 16)]
+        rows.append({"id": "i-0016", "kind": "industry", "sector": "mining", "impact": "low",
+                     "brief_date": str(today), "created_at": f"{today} 11:00:00"})
+        rows.append({"id": "i-0017", "kind": "industry", "sector": "mining", "impact": "high",
+                     "brief_date": older, "created_at": f"{older} 09:00:00", "internal": "不展示"})
+        path = self.data / "intel.json"
+        path.write_text(json.dumps({"items": rows}), encoding="utf-8")
+        before = path.read_bytes()
+        compact = self.intel_snapshot()
+        self.assertEqual(len(compact["recent"]), 14)
+        full = self.intel_snapshot(full=True)
+        self.assertEqual(full["total"], 17)
+        self.assertEqual([x["id"] for x in full["recent"]],
+                         [f"i-{i:04d}" for i in range(15, 0, -1)] + ["i-0016", "i-0017"])
+        self.assertEqual([x["id"] for x in full["recent"] if x["kind"] == "industry"], ["i-0016", "i-0017"])
+        self.assertNotIn("internal", full["recent"][-1])
+        self.assertEqual(full["today_count"], 16)
+        self.assertEqual(full["today_by_kind"], {"news": 15, "industry": 1})
+        self.assertEqual(full["by_sector_7d"], {"global": 15, "mining": 1})
+        self.assertEqual(compact, {**full, "recent": full["recent"][:14]})
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_intel_snapshot_uses_all_of_todays_brief(self):
+        self.data.mkdir()
+        today = dt.date.today()
+        old = today - dt.timedelta(days=10)
+        rows = [{"id": f"i-{i}", "kind": "industry", "impact": impact, "brief_date": str(today),
+                 "created_at": f"{old} 10:0{i}:00"} for i, impact in enumerate(("mid", "high", "low", "high", "mid"))]
+        rows.append({"id": "旧日", "kind": "news", "impact": "high", "brief_date": str(old),
+                     "created_at": f"{old} 16:00:00"})
+        (self.data / "intel.json").write_text(json.dumps({"items": rows}), encoding="utf-8")
+        compact = self.intel_snapshot()
+        self.assertEqual(compact["today_count"], 5)
+        self.assertEqual(compact["today_high"], 2)
+        self.assertEqual([x["id"] for x in compact["recent"]], ["i-3", "i-1", "i-4", "i-0", "i-2"])
+        self.assertEqual(compact["today_top"], compact["recent"][:4])
+        self.assertEqual(self.intel_snapshot(full=True)["today_top"], compact["today_top"])
+
+    def test_intel_snapshot_today_top_not_limited_by_recent(self):
+        self.data.mkdir()
+        today = dt.date.today()
+        tomorrow = today + dt.timedelta(days=1)
+        rows = [{"id": f"i-{i}", "kind": "news", "brief_date": str(tomorrow),
+                 "created_at": f"{today} 10:{i:02d}:00"} for i in range(15)]
+        rows.append({"id": "今日", "title": "今日事件", "kind": "news", "brief_date": str(today), "created_at": f"{today} 09:00:00"})
+        (self.data / "intel.json").write_text(json.dumps({"items": rows}), encoding="utf-8")
+        compact = self.intel_snapshot()
+        self.assertNotIn("今日", [x["id"] for x in compact["recent"]])
+        self.assertEqual([x["id"] for x in compact["today_top"]], ["今日"])
+        self.assertEqual([x["title"] for x in self.run_cli("brief")["intel"]["top"]], ["今日事件"])
 
     def test_record_quote_changes_only(self):
         args = ("intel", "quote", "--name", "敏感样本名称", "--source", "敏感样本机构", "--unit", "敏感样本单位",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import http.client
+import datetime as dt
 import json
 import os
 import shutil
@@ -61,6 +62,31 @@ class LocalServer(unittest.TestCase):
                 call("/api/overview", "POST", 405)
                 call("/data/state.json", status=404)
                 call("/api/overview", headers={"Host": "invalid.example"}, status=403)
+                # 故意把唯一的重要待办及最后一天的日程放在旧列表上限之外。
+                start = dt.date.today()
+                end = start + dt.timedelta(days=6)
+                schedule = [{"id": f"s-{n:04d}", "date": str(start if n <= 60 else end),
+                             "title": f"安排{n}", "status": "planned"} for n in range(1, 62)]
+                todos = [{"id": f"t-{n:04d}", "due": str(start if n <= 20 else end),
+                          "title": f"待办{n}", "priority": "high" if n == 21 else "normal"} for n in range(1, 22)]
+                source = base / "data/agenda.json"
+                raw = json.dumps({"schedule": schedule, "todos": todos})
+                source.write_text(raw, encoding="utf-8")
+                small = call("/api/overview")["agenda"]
+                self.assertEqual((len(small["todos"]), len(small["week"])), (20, 60))
+                self.assertEqual(small["week_by_day"][str(end)], 1)
+                for url in ("/api/agenda", f"/api/agenda?date={end}&start={start}"):
+                    detail = call(url)
+                    self.assertEqual(detail["todos_open"], len(detail["todos"]))
+                    self.assertEqual(detail["todos"][-1]["priority"], "high")
+                    self.assertEqual(detail["week_count"], len(detail["week"]))
+                    self.assertEqual(detail["week"], schedule)
+                    self.assertEqual(detail["week_start"], str(start))
+                self.assertEqual(detail["today"], [schedule[-1]])
+                call(f"/api/agenda?date={start}&start={end}", status=400)
+                call(f"/api/agenda?date={start}&start={start - dt.timedelta(days=7)}", status=400)
+                call("/api/agenda?date=9999-12-31", status=400)
+                self.assertEqual(source.read_text(encoding="utf-8"), raw)
                 control.unlink()
                 self.assertEqual(p.wait(timeout=6), 0)
             finally:

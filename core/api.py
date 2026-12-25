@@ -94,10 +94,10 @@ def _local_stats(state: dict) -> dict:
     }
 
 
-def _intel() -> dict[str, Any]:
+def _intel(*, full: bool = False) -> dict[str, Any]:
     from . import intel
     try:
-        return intel.snapshot()
+        return intel.snapshot(full=full)
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
 
@@ -279,18 +279,19 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, {"count": len(docs), "documents": items, "offset": start})
             elif path == "/api/agenda":
                 from . import agenda
-                if "date" in q:
-                    try:
-                        selected = dt.date.fromisoformat(q["date"][0])
-                        result = agenda.snapshot(selected)
-                    except (ValueError, OverflowError):
-                        self._send(400, {"error": "请选择有效日期"})
-                        return
-                    self._send(200, result)
-                else:
-                    self._send(200, _agenda())
+                try:
+                    selected = dt.date.fromisoformat(q["date"][0]) if "date" in q else agenda.today()
+                    start = dt.date.fromisoformat(q["start"][0]) if "start" in q else selected
+                    if not 0 <= (selected - start).days < 7 or start > dt.date.max - dt.timedelta(days=7):
+                        raise ValueError
+                    if selected > dt.date.max - dt.timedelta(days=2):
+                        raise ValueError
+                except ValueError:
+                    self._send(400, {"error": "请选择有效的日期和七天范围"})
+                    return
+                self._send(200, agenda.snapshot(selected, week_start=start, full=True))
             elif path == "/api/intel":
-                self._send(200, _intel())
+                self._send(200, _intel(full=True))
             elif path == "/api/team":
                 self._send(200, _team())
             elif path.startswith("/team/"):

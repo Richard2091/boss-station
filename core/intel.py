@@ -24,6 +24,7 @@ SECTOR_CN = {
     "policy": "政策", "fx": "汇率", "chamber": "侨社", "other": "其他",
 }
 IMPACTS = ("high", "mid", "low")
+_IMPACT_RANK = {"high": 2, "mid": 1, "low": 0}
 
 DEFAULT_TOPICS: dict[str, list[str]] = {
     "news": [
@@ -222,12 +223,15 @@ def add_quote(*, name: str, value: float, unit: str, source: str, asof: str,
     return {"ok": True, "name": name, "unit": q["unit"], "point": point, "points": len(q["history"])}
 
 
+def _item_order(item: dict[str, Any]) -> tuple[str, int, str]:
+    return item.get("brief_date") or "", _IMPACT_RANK.get(item.get("impact"), 1), item.get("created_at") or ""
+
+
 def list_items(kind: str | None = None, days: int = 3, limit: int = 30, sector: str | None = None) -> list[dict[str, Any]]:
     cut = (dt.date.today() - dt.timedelta(days=max(days, 1) - 1)).isoformat()
     rows = [x for x in load()["items"] if str(x.get("created_at", ""))[:10] >= cut
             and (not kind or x.get("kind") == kind) and (not sector or x.get("sector") == sector)]
-    rank = {"high": 0, "mid": 1, "low": 2}
-    rows.sort(key=lambda x: (x.get("brief_date", ""), -rank.get(x.get("impact"), 1), x.get("created_at", "")), reverse=True)
+    rows.sort(key=_item_order, reverse=True)
     return rows[:max(1, limit)]
 
 
@@ -265,16 +269,22 @@ def set_topics(kind: str, add: list[str], remove: list[str]) -> dict[str, Any]:
 
 
 @store.transaction()
-def snapshot() -> dict[str, Any]:
-    """给大屏与晨报用的只读快照。"""
+def snapshot(*, full: bool = False) -> dict[str, Any]:
+    """首页精简展示，情报页可取全部保留条目。今日简报独立于列表截取范围。"""
     data = load()
-    today = dt.date.today().isoformat()
-    items = data["items"]
-    last = {k: max((x["created_at"] for x in items if x.get("kind") == k), default="") for k in KINDS}
+    day = dt.date.today()
+    today = day.isoformat()
+    items = sorted(data["items"], key=_item_order, reverse=True)
+    last = {k: max((x.get("created_at") or "" for x in items if x.get("kind") == k), default="") for k in KINDS}
     today_items = [x for x in items if x.get("brief_date") == today]
-    recent = list_items(days=3, limit=14)
+    recent = items
+    if not full:
+        cut = (day - dt.timedelta(days=2)).isoformat()
+        recent = [x for x in items if x.get("brief_date") == today or str(x.get("created_at", ""))[:10] >= cut][:14]
+    week_cut = (day - dt.timedelta(days=6)).isoformat()
+    week = [x for x in items if str(x.get("created_at", ""))[:10] >= week_cut]
     by_sector: dict[str, int] = {}
-    for x in list_items(days=7, limit=MAX_ITEMS):
+    for x in week[:MAX_ITEMS]:
         by_sector[x.get("sector", "other")] = by_sector.get(x.get("sector", "other"), 0) + 1
     slim = lambda x: {k: x.get(k, "") for k in ("id", "kind", "sector", "title", "summary", "why", "source",
                                                   "url", "published", "impact", "brief_date", "created_at")}
@@ -283,6 +293,7 @@ def snapshot() -> dict[str, Any]:
         "today_count": len(today_items),
         "today_by_kind": {k: sum(1 for x in today_items if x.get("kind") == k) for k in KINDS},
         "today_high": sum(1 for x in today_items if x.get("impact") == "high"),
+        "today_top": [slim(x) for x in today_items[:4]],
         "last_update": last,
         "recent": [slim(x) for x in recent],
         "by_sector_7d": by_sector,

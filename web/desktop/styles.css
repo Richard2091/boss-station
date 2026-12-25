@@ -114,6 +114,8 @@ footer{display:flex;justify-content:space-between;gap:8px;padding:2px var(--pad)
 .stack img:hover{z-index:2;transform:translateY(-3px)}
 .columns{grid-template-columns:minmax(0,1.55fr) minmax(340px,1fr);align-items:start}.vstack{display:flex;min-width:0;flex-direction:column;gap:var(--gap)}
 .section-title{margin:22px 0 12px}.section-title h3{font-size:16px}
+.daily,.todos,.weekly,.stories,.drafts{scroll-margin-top:calc(var(--bar) + 14px)}
+.todos .pager{flex-wrap:wrap;gap:8px}.todos .pager .btn{padding-inline:9px}
 .week-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .day{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:1px solid transparent;min-height:76px;padding:7px 0;border-radius:12px;color:var(--muted)}
 .day span{font-size:12px}.day b{font:600 18px/1.25 var(--numbers)}.day:hover{background:var(--blue-tint)}.day[aria-current=date]{background:linear-gradient(140deg,#347dff,#1756dc);box-shadow:0 4px 10px #215eda30}

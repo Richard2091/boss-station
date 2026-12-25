@@ -339,11 +339,11 @@ def _intel_brief() -> dict[str, Any]:
         snap = intel.snapshot()
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
-    top = [x for x in snap["recent"] if x.get("brief_date") == snap["today"]][:3]
+    top = snap["today_top"][:3]
     return {
         "today_count": snap["today_count"], "today_high": snap["today_high"],
         "top": [{k: x.get(k, "") for k in ("kind", "sector", "title", "why", "source", "impact")} for x in top],
-        "quotes": [{k: q.get(k) for k in ("name", "value", "unit", "change_pct", "date", "source")} for q in snap["quotes"]],
+        "quotes": [{k: q.get(k) for k in ("name", "value", "unit", "change_pct", "change_pct_source", "date", "stale_days", "source")} for q in snap["quotes"]],
         "note": "" if top else "今天还没有已核实的情报，请按需整理有出处的资料。",
     }
 
@@ -352,7 +352,7 @@ def _agenda_brief(kind: str) -> dict[str, Any]:
     from . import agenda
     try:
         with store.transaction():
-            snap = agenda.snapshot()
+            snap = agenda.snapshot(full=True)
             if kind == "evening":
                 closed = [x for x in agenda.load()["todos"] if x.get("status") == "done"
                           and str(x.get("closed_at", ""))[:10] == snap["date"]]
@@ -383,7 +383,9 @@ def _agenda_brief(kind: str) -> dict[str, Any]:
         "conflicts": agenda.conflicts(sched),
         "todos_open": snap["todos_open"],
         "todos_overdue": snap["todos_overdue"],
-        "todos": [todo(x) for x in snap["todos"][:8]],
+        "todos_high": snap["todos_high"],
+        "todos": [todo(x) for n, x in enumerate(snap["todos"])
+                  if n < 8 or x.get("overdue") or x.get("priority") == "high" or x.get("due") == snap["date"]],
         **completed,
         "source_note": "仅包含工作台中记录的本机日程。",
     }

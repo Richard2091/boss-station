@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from collections import Counter
 import re
 import time
 from typing import Any
@@ -219,11 +220,14 @@ def close_todo(tid: str, status: str) -> dict[str, Any]:
 
 
 @store.transaction()
-def snapshot(day: dt.date | None = None) -> dict[str, Any]:
-    """给晨报与大屏用的只读快照。"""
+def snapshot(day: dt.date | None = None, *, week_start: dt.date | None = None, full: bool = False) -> dict[str, Any]:
+    """总览只取摘要，详情页在同一份记录中核对选中日期和整周的安排。"""
     d = day or today()
+    start = week_start or d
+    if not 0 <= (d - start).days < 7:
+        raise ValueError("所选日期不在这七天内")
     todays = schedule_between(d, 1, include_closed=True)
-    week = schedule_between(d, 7)
+    week = schedule_between(start, 7)
     todos = open_todos()
     data = load()
     done_today = [x for x in data["todos"] if x.get("status") == "done" and str(x.get("closed_at", "")).startswith(today().isoformat())]
@@ -232,10 +236,13 @@ def snapshot(day: dt.date | None = None) -> dict[str, Any]:
         "date": d.isoformat(),
         "today": todays,
         "tomorrow": tomorrow,
+        "week_start": start.isoformat(),
         "week_count": len(week),
-        "week": week[:60],
+        "week_by_day": dict(Counter(item["date"] for item in week)),
+        "week": week if full else week[:60],
         "conflicts": conflicts(week),
-        "todos": todos[:20],
+        "todos": todos if full else todos[:20],
+        "todos_high": sum(1 for x in todos if x.get("priority") == "high"),
         "todos_open": len(todos),
         "todos_overdue": sum(1 for x in todos if x.get("overdue")),
         "todos_done_today": len(done_today),
