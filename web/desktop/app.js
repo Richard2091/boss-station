@@ -1,0 +1,554 @@
+/* 客户版只读工作台。所有写入都在工作助手对话中由用户核对。 */
+'use strict';
+(() => {
+  const $ = id => document.getElementById(id);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[ch]));
+  const num = n => Number(n || 0).toLocaleString('zh-CN', {maximumFractionDigits: 8});
+  const pad = n => String(n).padStart(2,'0');
+  const icons = {
+    home: 'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+    calendar: 'M6 5h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3ZM7 3v4m10-4v4M3 10h18M8 15h2m4 0h2',
+    graph: 'M3 3v17a1 1 0 0 0 1 1h17M7 16l4-6 4 3 6-8m-5 0h5v5',
+    radar: 'M21.7 10a10 10 0 1 1-7.3-7.7M17.9 11A6 6 0 1 1 13 6.1M12 12l9-9M14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z',
+    book: 'M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14',
+    draft: 'M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h7m5-1 3 3M9 16l4-1 8-8a2.15 2.15 0 0 0-3-3l-8 8z',
+    team: 'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM16 3.4a4 4 0 0 1 0 7.3m2 4a5 5 0 0 1 4 5V21',
+    history: 'M3 5v5h5M3.4 10a9 9 0 1 1 1 7M12 7v5l3 2',
+    shield: 'M12 2 3.5 5.5v5.6c0 5.1 4.7 9 8.5 10.9 3.8-1.9 8.5-5.8 8.5-10.9V5.5ZM8.5 12l2.2 2.2L15.8 9',
+    help: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 1 1 5.1 2.1C13 12 12 12 12 14m0 3h.01',
+    right: 'm9 6 6 6-6 6', left: 'm15 6-6 6 6 6', down: 'm6 9 6 6 6-6', arrow: 'M4 12h16m-6-6 6 6-6 6',
+    jump: 'M6 18 18 6M6 6h12v12', menu: 'M4 6h16M4 12h16M4 18h16',
+    panel: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16',
+    search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Zm-2 5.5 5.5 5.5',
+    refresh: 'M21 4v6h-6M3 20v-6h6M4.5 9a8.5 8.5 0 0 1 14.3-3L21 10M3 14l2.2 4a8.5 8.5 0 0 0 14.3-3',
+    sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+    moon: 'M20.7 14.6A9 9 0 0 1 9.4 3.3 9 9 0 1 0 20.7 14.6Z',
+    copy: 'M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM4 15a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 1',
+    todo: 'M21 11v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h9m-7 8 4 4L22 4',
+    check: 'm5 12 4.5 4.5L20 6', close: 'M6 6l12 12M6 18 18 6',
+    file: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Zm0 0v6h6M8 13h8m-8 4h6',
+    spark: 'M10 3c-.8 6.2-2 7.5-8 9 6 1.5 7.2 2.8 8 9 1-6.2 2.3-7.5 8-9-5.7-1.5-7-2.8-8-9ZM19 2v6m-3-3h6m-3 11v5m-2.5-2.5h5',
+    inbox: 'M3 12 6.5 5h11l3.5 7v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 12h5l1.5 3h5l1.5-3h5',
+    clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2',
+    plus: 'M12 4v16M4 12h16', bolt: 'M14 2 4 14h7l-1 8 10-12h-7Z',
+    command: 'M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3Z',
+    info: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 11v6m0-10h.01',
+    rotate:'M3 12c0-3 4-5 9-5s9 2 9 5-4 5-9 5H8m2-3-3 3 3 3',
+  };
+  const icon = (name, size=19) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[name] || icons.file}"/></svg>`;
+  const pages = {
+    home: ['首页','home',''], agenda: ['日程待办','calendar','按本机日期查看安排，及时处理冲突和到期待办。'],
+    metrics: ['经营分析','graph','按统计期间、单位和口径分别查看已核对的经营指标。'],
+    intel: ['情报雷达','radar','关注政经动态、行业变化和行情，每条资料都能追溯来源。'],
+    knowledge: ['公司知识库','book','检索资料正文、标题和来源，也可以展开内置使用指南。'],
+    drafts: ['草稿决策','draft','在工作助手中核对全文，再决定是否定稿。对外发送由您本人完成。'],
+    team: ['专家团队','team','挑选合适的专家，把任务指令复制给工作助手。'],
+    audit: ['操作记录','history','查看这台电脑上已记录的工作变更和服务状态。']
+  };
+  const commands = {
+    morning: ['今日晨报','spark','请读取老板工作台的晨报，按重要程度列出今天的日程、待办、待定稿和经营变化。没有资料的地方请直说。'],
+    add: ['安排日程','calendar','请帮我在老板工作台记一项日程。先问我日期、时间和事项，核对冲突后再记录，不发送邀请。'],
+    todo: ['登记待办','todo','请帮我在老板工作台记一项待办，先问我具体内容、截止日期和优先级。'],
+    report: ['导入报表','graph','请核对我提供的经营报表，列出拟导入老板工作台的指标、期间、单位、口径、来源和变更。等我确认后再保存。'],
+    knowledge: ['收录资料','book','请把我指定的资料整理成老板工作台的知识条目，列出标题、分类、来源和正文供我核对，等我确认后再入库。'],
+    intel: ['更新情报','radar','请按老板工作台的关注清单整理近期政经和行业要闻。逐条附上来源、发布日期与影响，先给我核对，再记录。'],
+    draft: ['起草文稿','draft','请先问我文稿的对象、目的和要点，再起草文稿，存入老板工作台待我核对，不要发送。'],
+    evening: ['晚间回顾','moon','请读取老板工作台，整理今日已完成、仍需处理的事项，以及明天的安排。'],
+    week: ['每周安排','clock','请查看老板工作台未来七天日程，标出时间重叠、待准备事项和逾期待办。'],
+    memo: ['投资备忘','file','请根据我提供的资料起草投资备忘录，分别列出已知事实、计算假设、风险和待核实的问题。'],
+    speech: ['三语致辞','team','请先确认场合、对象和时长，再为商会活动准备中文、印尼语与英文致辞草稿。'],
+    diagnose: ['检查配置','shield','请运行老板工作台的本机诊断，核对服务、内置指南、技能和专家登记情况，报告需要我处理的事项。请保留所有现有配置。'],
+  };
+  const experts = {
+    'chairman-office-team-lead':'从工作台汇总今天需要我决定的事项，逐项给出可选方案和建议。',
+    'executive-secretary':commands.week[2], 'message-gatekeeper':'核对所有待定稿的时点、对象、数字和未授权承诺，逐项提示风险。',
+    'property-advisor':'结合我提供的地产项目资料，分析去化、回款、交付节点和需要补充的数据。',
+    'mining-advisor':'根据我提供的矿山资料梳理生产进度、成本和许可到期事项，标明来源。',
+    'strategy-advisor':'请先问我正在考虑的业务决策，再列出主要方案、判断依据和取舍。',
+    'indonesia-business-advisor':'请根据指定项目整理印尼商务沟通要点，核对资料日期和待确认事项。',
+    'investment-analyst':commands.memo[2], 'legal-compliance':'请核对我指定的合同，列出义务、截止日期及需要专业律师复核的条款。',
+    'chamber-secretary':'请读取老板工作台的商会周报，梳理活动安排、待回复事项和本周需要协调的人。',
+    'trilingual-translator':commands.speech[2]
+  };
+  const skills = {'boss-station':'工作台总览','boss-draft-confirm':'草稿确认','boss-knowledge':'知识与报表',
+    'boss-intel-brief':'行业情报','boss-schedule':'日程待办','boss-investment-memo':'投资备忘',
+    'boss-morning-brief':'经营简报','chamber-weekly-digest':'商会周报','chamber-trilingual-speech':'三语致辞'};
+  const sectors = {indonesia:'印尼',global:'全球',china:'中国',property:'地产',mining:'矿产',policy:'政策',fx:'汇率',chamber:'侨社',other:'其他'};
+  const state = {page:'', ov:null, extra:null, skew:0, team:null, teamTime:0, request:0, refresh:null, offline:false,
+    filters: {q:'', cat:'', offset:0, intel:'all', draft:'all', audit:0, selected:'', week:'', todo:'all', series:0},
+    stopGlobe:null, signature:'', toastTimeout:0, nextUpdate:0, lastDay:''};
+  const f = state.filters;
+  const today = () => state.ov?.agenda?.date || state.ov?.intel?.today || new Date().toLocaleDateString('sv-SE');
+  function shift(day, n) {
+    const time = new Date(day+'T12:00:00Z'); time.setUTCDate(time.getUTCDate()+n);
+    return time.toISOString().slice(0,10);
+  }
+  const weekday = day => '日一二三四五六'[new Date(day+'T12:00:00Z').getUTCDay()];
+  const dayText = day => `${+day.slice(5,7)}月${+day.slice(8)}日`;
+  const clock = () => new Date(Date.now() + state.skew + (state.ov?.tz_offset_min ?? -new Date().getTimezoneOffset())*60000);
+  const timeText = d => `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+  const tag = (label,type='') => `<span class="tag ${type}">${esc(label)}</span>`;
+  const badge = (name, tint='blue') => `<span class="badge ${tint}">${icon(name,21)}</span>`;
+  const link = (label,page) => `<a class="link" href="#${page}">${label}${icon('right',15)}</a>`;
+  const act = (label,action,name,cls='btn',attrs='') => `<button type="button" class="${cls}" data-action="${action}" ${attrs}>${name ? icon(name,17) : ''}${esc(label)}</button>`;
+  const copy = (label, prompt, cls='btn', name='copy') => act(label,'copy',name,cls,`data-prompt="${esc(prompt)}"`);
+  const use = (key,label='',cls='btn primary') => copy(label||commands[key][0],commands[key][2],cls);
+  const title = (name, extra='') => `<div class="card-head"><h2>${name}</h2>${extra}</div>`;
+  const card = (h,content,cls='') => `<section class="card ${cls}">${h}${content}</section>`;
+  const heading = action => `<div class="heading"><div><h1>${pages[state.page][0]}</h1><p>${pages[state.page][2]}</p></div>${action||''}</div>`;
+  const blank = (name, headline, detail='', action='') => `<div class="blank"><span class="empty-icon">${icon(name,26)}</span><strong>${headline}</strong>${detail?`<p>${detail}</p>`:''}${action}</div>`;
+  const tabs = (action,values,active) => `<div class="tabs">${Object.entries(values).map(([k,v])=>act(v,action,'','tab',`data-value="${esc(k)}" aria-pressed="${active===k}"`)).join('')}</div>`;
+  const notice = (text, type='') => `<div class="notice ${type}">${icon('info',17)}<span>${esc(text)}</span></div>`;
+  const warning = kind => notice(`${kind}暂时无法读取，请运行本机诊断并检查资料。`,'warn');
+  const content = x => `<span class="sub">${esc(x)}</span>`;
+  const count = n => `<span class="count">${num(n)}</span>`;
+  function updateTheme() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    $('theme').innerHTML=icon(dark?'sun':'moon'); $('theme').title=dark?'切换浅色':'切换深色';
+    $('theme').setAttribute('aria-label',$('theme').title);
+    document.dispatchEvent(new Event('themechange'));
+  }
+  function navigation() {
+    $('navigation').innerHTML=Object.entries(pages).map(([key,[name,symbol]],i) =>
+      `${i===0?'<div class="group-label">工作看板</div>':i===4?'<div class="group-label">办公协作</div>':''}<a href="#${key}" data-page="${key}">${icon(symbol,20)}<span>${name}</span>${key==='drafts'?'<b id="pending" hidden></b>':''}</a>`).join('');
+    document.querySelectorAll('[data-icon]').forEach(node=>node.innerHTML=icon(node.dataset.icon)); updateTheme();
+  }
+  function toast(text) {
+    clearTimeout(state.toastTimeout); $('toast').textContent=text; $('toast').hidden=false;
+    state.toastTimeout = setTimeout(()=>{$('toast').hidden=true;},3400);
+  }
+  function setDialog(name,html) {
+    const d=$('dialog'); $('dialog-body').innerHTML=`<div class="modal-title"><h2 id="dialog-title">${esc(name)}</h2>${act('','close','close','icon-button','aria-label="关闭窗口"')}</div>${html}`;
+    if (!d.open) {
+      if (d.showModal) d.showModal();
+      else { d.setAttribute('open',''); d.querySelector('button')?.focus(); }
+    }
+    d.scrollTop=0;
+  }
+  function closeDialog() {
+    const d=$('dialog');
+    if (d.close) d.close(); else d.removeAttribute('open');
+  }
+  async function clipboard(request) {
+    // 新会话可能尚未载入技能，让粘贴出去的每条指令都能定位本机入口。
+    const prompt = request + '\n\n请使用本机已安装的老板工作台。若尚未加载技能，可查阅「~/Library/Application Support/老板工作台/current/workbuddy/skills/」内的对应说明，本机命令入口为「~/Library/Application Support/老板工作台/工作台」。如未能执行，请说明原因。';
+    try {
+      await navigator.clipboard.writeText(prompt);
+      closeDialog(); toast('指令已复制，请粘贴到 WorkBuddy 的本机对话中');
+    } catch {
+      setDialog('手动复制指令',`<p>浏览器未允许自动复制。请复制下方文字，粘贴到 WorkBuddy 的本机对话中。</p><textarea id="manual" rows="5" readonly>${esc(prompt)}</textarea>`);
+      $('manual').focus(); $('manual').select();
+    }
+  }
+  function palette(q='') {
+    const item=([key, [name,symbol,prompt]],isPage)=> {
+      if (!(name+' '+(prompt||'')).includes(q.trim())) return '';
+      const row=`${icon(symbol)}<b>${name}</b>${icon(isPage?'right':'copy',16)}`;
+      return isPage?`<a href="#${key}" class="picker">${row}</a>`:`<button type="button" class="picker" data-action="copy" data-prompt="${esc(prompt)}">${row}</button>`;
+    };
+    const rows=(list,p)=>Object.entries(list).map(x=>item(x,p)).join('');
+    const p=rows(pages,true), c=rows(commands,false);
+    $('choices').innerHTML=(p?`<h3>打开页面</h3>${p}`:'')+(c?`<h3>复制指令给工作助手</h3>${c}`:'') || blank('search','没有匹配项','请换一个关键词。');
+  }
+  function help() {
+    setDialog('使用帮助',`<ol class="instructions"><li><b>在看板上查阅</b><p>切换左侧页面，查看已保存的日程、指标、情报和文稿。看板会自动更新，也可以点击右上角刷新。</p></li>
+      <li><b>在工作助手里办理</b><p>点一下指令即可复制。回到 WorkBuddy 桌面端，粘贴到本机对话中发送。涉及附件时，只附上您同意处理的文件。</p></li>
+      <li><b>确认后再保存</b><p>导入资料前核对来源与内容，定稿前核对全文。工作台不会替您向外发送。</p></li></ol>
+      <div class="notice">${icon('shield')}<span>工作台资料保存在这台电脑。交给工作助手的内容按其账号和服务设置处理。</span></div>
+      <div class="buttons">${use('morning','复制晨报指令')}${link('查看使用指南','knowledge?category=使用指南')}</div>`);
+  }
+  function morning() {
+    const o=state.ov, a=o.agenda, i=o.intel;
+    const block=(label,rows,empty)=>`<section class="brief-part"><h3>${label}</h3>${rows.length?`<ul>${rows.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:content(empty)}</section>`;
+    const planned=(a.today||[]).filter(x=>x.status==='planned');
+    setDialog('今日晨报',`<p>${esc(o.brief.generated_at)} · 本机记录</p>${a.error?warning('日程'):block('今日安排',planned.map(x=>[x.time||'全天',x.title,x.place].filter(Boolean).join(' · ')),'今天还没有待参加的日程。')+
+      block('待办事项',(a.todos||[]).slice(0,5).map(x=>(x.overdue?'已逾期 · ':'')+x.title+(x.due?' · 截止 '+x.due:'')),'暂无待办。')}
+      ${block('待您确认',o.pending_drafts.slice(0,5).map(x=>x.target+' · '+x.first_line),'暂无待确认文稿。')}
+      ${block('经营指标',o.brief.kpi_snapshot.map(x=>[x.label,x.value,x.period,x.basis,x.source].filter(Boolean).join(' · ')),'尚未导入经营报表。')}
+      ${i.error?warning('情报'):block('今日情报',i.recent.filter(x=>x.brief_date===today()).slice(0,4).map(x=>x.title+' · '+x.source),'今天还没有记录新情报。')}
+      <div class="buttons">${use('morning','复制晨报指令')}${act('关闭','close','','btn')}</div>`);
+  }
+  function agendaRows(rows,clashes,compact=false) {
+    return `<div class="schedule-list">${rows.map(row=>{
+      const conflict=clashes.has(row.id), planned=row.status==='planned';
+      const info=[row.place,row.people,compact?'':row.note].filter(Boolean).join(' · ');
+      return `<div class="event ${planned?'':'closed'}"><div class="hour">${esc(row.time||'全天')}${row.end?`<small>${esc(row.end)}</small>`:''}</div><div class="track"></div>
+        <div class="expand"><strong>${esc(row.title)}</strong>${info?content(info):''}</div>
+        ${conflict?tag('时间冲突','danger'):!planned?tag(row.status==='done'?'已完成':'已取消'):''}
+        ${!compact && planned ? copy('','请调出老板工作台的日程 '+row.id+'，与我核对后再调整时间或状态。','icon-button','copy'):''}</div>`;
+    }).join('')}</div>`;
+  }
+  function todoRows(rows,compact=false) {
+    return `<div class="todo-list">${rows.map(item=>`<div class="todo-row">
+      <span class="priority ${item.overdue?'danger':item.priority==='high'?'high':''}"></span>
+      <div class="expand"><strong>${esc(item.title)}</strong>${content([item.due?'截止 '+item.due:'未设期限',!compact?item.note:''].filter(Boolean).join(' · '))}</div>
+      ${item.overdue?tag('逾期','danger'):item.priority==='high'?tag('重要','gold'):''}
+      ${compact?'':copy('','请调出老板工作台的待办 '+item.id+'，先核对该事项，再询问我如何处理。','icon-button')}</div>`).join('')}</div>`;
+  }
+  function home(o,team) {
+    const a=o.agenda, i=o.intel, h=clock().getUTCHours(), day=today();
+    const greeting=h<5?'夜深了':h<9?'早上好':h<12?'上午好':h<14?'中午好':h<18?'下午好':'晚上好';
+    const planned=(a.today||[]).filter(x=>x.status==='planned'), pending=o.draft_counts.pending;
+    const conflicts = new Set((a.conflicts||[]).flat());
+    const focus=[planned.filter(x=>conflicts.has(x.id)).length?'今天有日程冲突':null,
+      a.todos_overdue?`${a.todos_overdue} 项待办已逾期`:null, pending ? `${pending} 份文稿待您确认`:null].filter(Boolean);
+    const fresh=!(a.total_schedule||a.todos_open||o.audit_count||o.knowledge.count>o.knowledge.builtin||i.total||o.metrics.kpis.length||pending);
+    const summary=a.error||i.error?'部分记录无法读取，请查看服务提示。':focus.length?focus.join('，')+'。':planned.length?`今天有 ${planned.length} 项安排，下一步可查看今日晨报。`:fresh?'从一份晨报开始，也可以请工作助手安排今天的第一件事。':'今天暂无日程安排，您可以查看待办或整理经营资料。';
+    const indicators=[
+      ['今日日程',a.error?null:planned.length,'项','calendar','agenda','blue'],
+      ['未完成待办',a.error?null:a.todos_open,'项','todo','agenda','teal'],
+      ['待确认草稿',pending,'份','draft','drafts','violet'],
+      ['今日情报',i.error?null:i.today_count,'条','radar','intel','amber']
+    ];
+    const hero=`<section class="hero"><div class="hero-art"><canvas id="globe" aria-hidden="true" title="左右拖动地球"></canvas></div>
+      <div class="hero-copy"><div class="dateline">${icon('calendar',16)}${day.slice(0,4)}年${dayText(day)}<span></span>星期${weekday(day)}</div>
+      <h1>${greeting}，董事长</h1><p>${esc(summary)}</p>
+      <div class="buttons">${act('查看今日晨报','morning','spark','btn primary')}${act('常用指令','palette','command','btn glass')}</div></div>
+      <div class="hero-corner" aria-hidden="true">${icon('rotate',16)} 拖动旋转</div></section>`;
+    const stats=`<section class="stats" aria-label="今日概览">${indicators.map(([label,n,unit,ic,page,tint])=>
+      `<a class="stat" href="#${page}${ic==='todo'?'?view=todo':''}">${badge(ic,tint)}<span><span>${label}</span><strong>${n==null?'—':num(n)}<small>${n==null?'暂不可用':unit}</small></strong></span>${icon('jump',16)}</a>`).join('')}</section>`;
+    const actions=card(title('快捷办理',act('全部指令','palette','','link')),`<div class="quick-grid">${['add','todo','report','knowledge','intel','draft'].map((key,index)=>{
+      const [label,ic,prompt]=commands[key];return `<button type="button" class="quick" data-action="copy" data-prompt="${esc(prompt)}">${badge(ic,['blue','teal','violet','indigo','amber','rose'][index])}${label}${icon('copy',15)}</button>`;
+    }).join('')}</div><p class="hint">${icon('copy',15)}点击复制指令，粘贴到工作助手对话中办理。</p>`,'actions');
+    const sched=card(title('今日安排',link('全部日程','agenda')),a.error?warning('日程'):`<div class="week-strip mini">${weekStrip(day,day,a.week||[])}</div>${planned.length?agendaRows(planned.slice(0,3),conflicts,true):
+      `<div class="rest-day">${icon('calendar',28)}<div><strong>今天还没有安排</strong><p>${a.tomorrow?.length?`明天有 ${a.tomorrow.length} 项日程`:'点击日期可查看接下来一周的日程。'}</p></div>${use('add','复制日程指令','link')}</div>`}`,'today');
+    let decisions=a.error?warning('待办'):todoRows((a.todos||[]).slice(0,3),true);
+    if (pending) decisions+=`<a class="decision" href="#drafts">${icon('draft')}<b>${num(pending)} 份草稿等待确认</b>${icon('right',16)}</a>`;
+    if (!a.error && !a.todos_open && !pending) decisions=`<div class="ready-note">${badge('check','teal')}<div><strong>暂无需要您处理的事项</strong><p>重要待办和待确认的文稿会集中显示在这里。</p></div></div>`;
+    const teamCard=card(title('董事长办公室',link('查看团队','team')),`<a href="#team" class="people"><div class="stack">${(team?.members||[]).slice(0,5).map(m=>`<img src="${esc(m.avatar)}" width="41" height="41" alt="${esc(m.name)}">`).join('')}</div><span>${team?.members?.length ? `${team.members.length} 位专家` : '查看专家分工'}</span></a>
+      <p class="sub">涵盖经营、投资、地产、矿业和商会事务</p>`,'team-card');
+    return hero+(a.error||i.error?notice('部分资料读取失败。请检查操作记录并让工作助手运行本机诊断。','warn'):'')+stats+`<div class="home-grid">${sched}${actions}${card(title('待您处理',link('查看待办','agenda?view=todo')),decisions)}${teamCard}</div>`;
+  }
+  function weekStrip(start,chosen,week) {
+    return Array.from({length:7},(_,n)=>{
+      const day=shift(start,n), events=week.filter(x=>x.date===day).length;
+      const label=`${dayText(day)}，星期${weekday(day)}，${events}项安排`;
+      return `<a href="#agenda?date=${day}&amp;start=${start}" class="day ${events?'busy':''}" aria-label="${label}" title="${label}" ${day===chosen?'aria-current="date"':''}><span>${day===today()?'今天':'周'+weekday(day)}</span><b>${+day.slice(8)}</b><i></i></a>`;
+    }).join('');
+  }
+  function agenda(o,extra) {
+    if (o.agenda.error || !extra?.selected || extra.selected.error) return heading()+warning('日程');
+    const a=extra.selected, w=extra.week, rows=a.today, day=a.date, start=w.date;
+    const list=a.todos.filter(x=>f.todo==='all'||(f.todo==='overdue'?x.overdue:x.priority==='high'));
+    const head=`<div class="week-nav">${act('','prev','left','icon-button','aria-label="上一周"')}<span>${dayText(start)} 至 ${dayText(shift(start,6))}</span>${act('','next','right','icon-button','aria-label="下一周"')}${act('今天','today','','btn small')}</div>`;
+    const month=`<div class="date-pick"><label for="date">选择日期</label><input id="date" aria-label="选择日期" type="date" min="1900-01-01" max="2199-12-24" value="${day}"></div>`;
+    const clashes=new Set(a.conflicts.flat());
+    const agendaCard=card(title('日程表',month),head+`<div class="week-strip">${weekStrip(start,day,w.week)}</div>
+      <div class="section-title"><h3>${dayText(day)} · 星期${weekday(day)}</h3>${content(`当日 ${rows.filter(x=>x.status==='planned').length} 项安排`)}</div>`+
+      (rows.length?agendaRows(rows,clashes):blank('calendar','这一天暂无安排','您可以选择其他日期，或请工作助手登记日程。',copy('复制日程指令',`请帮我在老板工作台记录 ${day} 的日程，先请我补充时间、事项和地点，再检查冲突。`,'btn small'))));
+    const todos=card(title('未完成待办 '+count(a.todos_open),use('todo','登记待办','link')),tabs('todoFilter',{all:'全部',high:'重要',overdue:'已逾期 '+a.todos_overdue},f.todo)+
+      (list.length?todoRows(list):blank('todo',f.todo==='all'?'暂无未完成的待办':'没有符合条件的待办','工作助手登记的待办会显示在这里。'))+
+      (a.todos_open>a.todos.length?content(`已显示前 ${a.todos.length} 项，可向工作助手查询全部待办。`):'')+`<div class="card-foot">今天已完成 ${a.todos_done_today} 项</div>`,'todos');
+    const week=card(title('本周安排概览',content(`所选七天共 ${w.week_count} 项`)),
+      (w.conflicts.length?notice(`有 ${w.conflicts.length} 组安排时间重叠，请与工作助手核对。`,'warn'):'')+
+      (w.week.length?`<div class="week-rows">${w.week.map(x=>`<a href="#agenda?date=${x.date}&amp;start=${start}"><time>${dayText(x.date)} 周${weekday(x.date)}</time><b>${esc(x.time||'全天')}</b><span>${esc(x.title)}</span>${w.conflicts.flat().includes(x.id)?tag('时间冲突','danger'):''}${icon('right',15)}</a>`).join('')}</div>`:`<p class="sub">这七天暂无已安排的日程。</p>`));
+    return heading(use('add'))+`<div class="columns">${agendaCard}${todos}</div>`+week;
+  }
+  function chart(values,labels,unit,id) {
+    if (!values.length) return '';
+    const w=700,h=180,padX=32,padY=22, low=Math.min(...values), high=Math.max(...values), span=high-low||1;
+    const xy=values.map((v,i)=>[values.length===1?w/2:padX+i*(w-padX*2)/(values.length-1),high===low?h/2:padY+(high-v)*(h-padY*2)/span]);
+    const path=xy.map(([x,y],i)=>(i?'L':'M')+x.toFixed(2)+' '+y.toFixed(2)).join(' ');
+    return `<div class="chart"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(`共 ${values.length} 个记录，最低 ${num(low)}${unit}，最高 ${num(high)}${unit}`)}">
+      <defs><linearGradient id="fill-${id}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="var(--blue)" stop-opacity=".24"/><stop offset="1" stop-color="var(--blue)" stop-opacity=".01"/></linearGradient></defs>
+      ${[0,1,2,3].map(i=>`<path d="M${padX} ${padY+i*(h-padY*2)/3}H${w-padX}" stroke="var(--line)" stroke-dasharray="5 5"/>`).join('')}
+      <path d="${path} L${xy[xy.length-1][0]} ${h} H${xy[0][0]} Z" fill="url(#fill-${id})"/>
+      <path class="trendline" d="${path}" fill="none" stroke="var(--blue)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+      ${xy.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="4.5" fill="var(--surface)" stroke="var(--blue)" stroke-width="2.6"><title>${esc(labels[i])} · ${num(values[i])}${esc(unit)}</title></circle>`).join('')}</svg>
+      <div class="chart-labels"><span>${esc(labels[0])}</span>${values.length>1?`<span>${esc(labels[labels.length-1])}</span>`:''}</div></div>`;
+  }
+  function metrics(o) {
+    const rows=o.metrics.kpis||[];
+    const intro=heading(use('report'));
+    if (!rows.length) return intro+card('',blank('graph','准备第一份经营报表','把报表交给工作助手，核对后就能在这里查看每项指标的走势和来源。',use('report','复制报表导入指令')),'large-empty')+
+      card(title('报表需要哪些信息'),`<div class="field-grid">${[['指标名称','要跟踪的经营数据'],['统计期间','年、季度、月或日'],['数值与单位','保留原币种和单位'],['统计口径','核对范围与计算方式'],['数据来源','注明原始报表和出处']].map(([h,p],i)=>`<div><em>${pad(i+1)}</em><h3>${h}</h3>${content(p)}</div>`).join('')}</div>`);
+    f.series=Math.min(f.series,rows.length-1); const k=rows[f.series];
+    const tiles=`<section class="kpi-grid">${rows.map((item,n)=>`<button type="button" data-action="series" data-value="${n}" class="kpi card" aria-pressed="${n===f.series}"><span>${esc(item.label)}</span><strong>${esc(item.value)}</strong><span class="change ${item.dir==='down'?'lower':item.dir==='up'?'higher':''}">${esc(item.change||'暂无可比期间')}</span>${content([item.period,item.basis].filter(Boolean).join(' · '))}</button>`).join('')}</section>`;
+    const data=k.spark||[], periods=k.periods||[];
+    const trend=card(title(esc(k.label)+' · 走势',tag(k.unit||'原表单位')),`<div class="chart-meta">${content([k.basis,k.period,k.source].filter(Boolean).join(' · '))}</div>`+
+      (data.length>1?chart(data,periods,k.unit,'metric'):notice('仅有一期记录，导入其他同口径期间后即可对比。'))+
+      `<div class="series-data">${periods.map((p,n)=>`<div><span>${esc(p)}</span><b>${num(data[n])}${esc(k.unit)}</b></div>`).reverse().join('')}</div>`);
+    const sources=card(title('报表来源',count(o.data_sources.length)),o.data_sources.map(s=>`<div class="source-row">${badge('file')}<div>${esc(s.name)}${content(s.created_at)}</div></div>`).join('')||content('尚未登记来源。'));
+    return intro+tiles+`<div class="columns">${trend}${sources}</div>`;
+  }
+  function sourceLink(url,source) {
+    try {
+      const u=new URL(url);
+      if (['http:','https:'].includes(u.protocol) && !u.username && !u.password) return `<a href="${esc(u.href)}" class="link" rel="noopener noreferrer" target="_blank">${esc(source)}${icon('jump',14)}</a>`;
+    } catch {}
+    return esc(source);
+  }
+  function intel(o) {
+    const i=o.intel;
+    const intro=heading(use('intel'));
+    if (i.error) return intro+warning('情报');
+    const rows=i.recent.filter(x=>f.intel==='all'||(f.intel==='high'?x.impact==='high':x.kind===f.intel));
+    const recent=card(title('近期情报',content('近三天 · 最多十四条')),tabs('intelFilter',{all:'全部', news:'政经要闻',industry:'行业动态',high:'重点关注'},f.intel)+
+      (rows.length?rows.map(x=>`<article class="story"><div class="between"><div class="tags">${tag(sectors[x.sector]||'其他')}${x.impact==='high'?tag('重点','gold'):''}</div>${content(x.published?x.published+' 发布':x.brief_date+' 收录')}</div><h3>${esc(x.title)}</h3>
+      ${x.summary?`<p>${esc(x.summary)}</p>`:''}${x.why?`<p class="why"><strong>影响</strong> ${esc(x.why)}</p>`:''}<div class="source">来源　${sourceLink(x.url,x.source)}</div></article>`).join(''):
+        blank('radar',i.recent.length?'该分类暂无情报':'近三天暂无新情报','工作助手可根据关注清单整理公开资料，核对来源后再记录。',use('intel','复制更新指令','btn small'))));
+    const topics=card(title('关注清单',count(i.topics.news.length+i.topics.industry.length)),['news','industry'].map(k=>
+      `<details class="topic" ${k==='news'?'open':''}><summary>${k==='news'?'政经要闻':'地产与矿产'}${icon('down',15)}</summary><ul>${i.topics[k].map(t=>`<li>${esc(t)}</li>`).join('')||'<li>暂无关注主题</li>'}</ul></details>`).join('')+
+      copy('调整关注清单','请列出老板工作台当前关注的情报主题，询问我希望增减的内容，等我确认后再调整。','link'));
+    const quotes=card(title('已记录行情',content('按资料日期展示')),i.quotes.length?`<div class="quotes">${i.quotes.map((q,n)=>
+      `<div class="quote"><div class="between"><h3>${esc(q.name)}</h3>${q.stale_days>0?tag(`${q.stale_days} 天前`,'gold'):tag('今日','success')}</div><strong>${num(q.value)} <small>${esc(q.unit)}</small></strong>
+      ${q.change_pct!=null?content(`变动 ${q.change_pct>0?'+':''}${num(q.change_pct)}%`):''}
+      ${q.history.length>1?chart(q.history.map(p=>p.value),q.history.map(p=>p.date),q.unit,'quote'+n):''}${content(q.date+' · '+q.source)}</div>`).join('')}</div>`:content('暂无行情。工作助手记录价格或汇率时，请同时提供来源、日期和计量单位。'));
+    const sectors7=Object.entries(i.by_sector_7d||{}).sort((a,b)=>b[1]-a[1]);
+    const breakdown=sectors7.length?card(title('近七天分布'),sectors7.map(([name,n])=>`<div class="bar"><span>${sectors[name]||'其他'}</span><i style="--length:${100*n/sectors7[0][1]}%"></i><b>${num(n)}</b></div>`).join('')):'';
+    return intro+`<div class="columns">${recent}<div class="vstack">${breakdown}${topics}</div></div>`+quotes;
+  }
+  function pager(action, offset, total, size) {
+    if (total<=size) return '';
+    return `<div class="pager">${act('上一页',action,'left','btn small',`data-value="${offset-size}" ${offset===0?'disabled':''}`)}${content(`第 ${Math.floor(offset/size)+1} 页，共 ${Math.ceil(total/size)} 页`)}${act('下一页',action,'right','btn small',`data-value="${offset+size}" ${offset+size>=total?'disabled':''}`)}</div>`;
+  }
+  function knowledge(o,k) {
+    const cats=Object.entries(o.knowledge.categories).sort(([a],[b])=>a.localeCompare(b,'zh'));
+    const input=`<form id="knowledge-search" class="search-form"><label class="search-field">${icon('search')}<input id="query" type="search" aria-label="搜索知识库" placeholder="搜索标题、正文或来源" value="${esc(f.q)}" maxlength="160"></label><button class="btn primary" type="submit">搜索</button></form>`;
+    const cat=(key,label,total)=>`<button type="button" class="category" data-action="category" data-value="${esc(key)}" aria-pressed="${f.cat===key}"><span>${esc(label)}</span>${count(total)}</button>`;
+    const category=card(title('资料分类'),`<div class="categories">${cat('','全部资料',o.knowledge.count)}${cats.map(([key,n])=>cat(key,key,n)).join('')}</div><div class="card-foot">公司资料 ${o.knowledge.count-o.knowledge.builtin} 份 · 内置指南 ${o.knowledge.builtin} 篇</div>`,'category-list');
+    const docs=[...k.documents].sort((a,b)=>Number(!!a.builtin)-Number(!!b.builtin)||(a.id==='guide-start'?-1:b.id==='guide-start'?1:0));
+    const items=docs.map(x=>{
+      const follow=`请查阅老板工作台知识库中编号为 ${x.id} 的资料，告诉我来源、主要内容和需要核实的地方。`;
+      return `<details class="document" data-doc="${esc(x.id)}"><summary>${badge(x.builtin?'book':'file',x.builtin?'blue':'teal')}<div class="expand"><strong>${esc(x.title)}</strong>${content([x.source,x.updated_at?.slice(0,10)].filter(Boolean).join(' · '))}</div>${tag(x.category)}${icon('down',16)}</summary>
+        <div class="doc-body">${x.builtin?`<p>${esc(x.content)}</p>`:`<p>资料正文可在工作助手对话中查阅。编号 ${esc(x.id)}</p>${copy('复制查阅指令',follow,'link')}`}</div></details>`;
+    }).join('');
+    return heading(use('knowledge'))+`<div class="library">${category}${card(input,`<div class="section-title"><h2>${esc(f.cat||'全部资料')} ${count(k.count)}</h2>${f.q||f.cat?act('清除筛选','reset','','link'):''}</div>${items||blank('search','没有找到匹配的资料','换一个关键词，或清除分类筛选后再试。')}${pager('knowledgePage',f.offset,k.count,12)}`)}</div>`;
+  }
+  function drafts(o,data) {
+    const names={all:'全部',pending:'待确认',confirmed:'已定稿',rejected:'已放弃'};
+    const counts=o.draft_counts;
+    const rows=data.drafts.filter(x=>f.draft==='all'||x.status===f.draft);
+    const list=rows.map(x=>`<article class="draft-row"><div class="between"><div class="tags">${tag(names[x.status]||'待核对',x.status==='confirmed'?'success':x.status==='pending'?'gold':'')}<strong>${esc(x.target)}</strong></div>${content(x.created_at)}</div>
+      <p>${esc(x.first_line)}${x.first_line.length===80?'…':''}</p><div class="between"><span class="sub">${esc([x.id,x.source,x.decided_at?'处理于 '+x.decided_at:''].filter(Boolean).join(' · '))}</span>
+      ${copy('请助手展示全文',`请在老板工作台查阅草稿 ${x.id}，展示对象、完整原文和当前状态，先不要修改、定稿或发送。`,'link')}</div></article>`).join('');
+    const statuses=Object.fromEntries(Object.entries(names).map(([k,label])=>[k,`${label} ${k==='all'?data.drafts.length:counts[k]}`]));
+    const empty=f.draft==='all'?'还没有草稿':`暂无${names[f.draft]}的草稿`;
+    return heading(use('draft'))+card(tabs('draftFilter',statuses,f.draft),list||blank('draft',empty,'请告诉工作助手写给谁、想表达什么，再来这里核对草稿。',use('draft','复制起草指令','btn')))+
+      notice('看板只显示文稿摘要。向工作助手核对全文后再决定是否定稿，定稿不会自动发送。');
+  }
+  function team(o,t) {
+    const ready=t.skills.filter(x=>x.installed).length;
+    return heading(use('diagnose'))+(t.preview?notice('此处核对的是独立预览目录中的配置。个人工作助手的设置保持原样。'):'')+`<div class="team-status">${badge('team')}<div class="expand"><h2>${esc(t.team||'董事长办公室')}</h2>${content(`${t.members.length} 位专家 · ${ready} / ${t.skills.length} 项技能文件已核对`)}</div>${tag(t.installed?'团队配置已核对':'团队配置待核对',t.installed?'success':'gold')}</div>`+
+      `<div class="experts">${t.members.map(m=>`<article class="person card"><div class="person-info">${m.avatar?`<img loading="lazy" width="54" height="54" src="${esc(m.avatar)}" alt="">`:badge('team')}<div><h2>${esc(m.name)}</h2><span>${esc(m.title)}</span></div></div>
+        <p>${esc(experts[m.id]||'向工作助手了解这位专家的分工。')}</p>${copy('复制任务指令',`请以${m.title}的角度协助我。${experts[m.id]||'先询问我的需求。'}`,'link')}</article>`).join('')}</div>`+
+      card(title('技能配置',content('本机文件与登记校验')),`<div class="skill-list">${t.skills.map(s=>`<div>${icon(s.installed?'check':'info',17)}${skills[s.name]||'工作台技能'}${tag(s.installed?'已配置':'待核对',s.installed?'success':'gold')}</div>`).join('')}</div>`+
+        notice('实际启用状态请在工作助手内查看。若新技能暂未出现，可以新建本机对话，或请助手按安装说明直接调用工作台。'));
+  }
+  function audit(o,extra) {
+    const rows=extra.audit;
+    if (f.audit>=rows.length) f.audit=0;
+    const list=rows.slice(f.audit,f.audit+20).map(x=>`<article class="log-row"><i></i><div class="expand"><div class="between"><strong>${esc(x.action)}</strong>${content(x.created_at)}</div><p>${esc(x.detail)}</p></div></article>`).join('');
+    const info=[['工作台版本',o.version],['打开地址',location.host],['资料存储','本机用户目录'],['看板权限','只读'],['内置指南',o.knowledge.builtin+' 篇']];
+    return heading(act('使用帮助','help','help','btn'))+`<div class="columns">${card(title('工作变更',content(`已保留 ${rows.length} 条`)),(list||blank('history','暂无操作记录','当工作助手登记日程、导入资料或处理草稿时，变更会显示在这里。'))+pager('auditPage',f.audit,rows.length,20))}
+      <div class="vstack">${card(title('本机服务'),`<dl>${info.map(([key,value])=>`<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${use('diagnose','复制诊断指令','link')}`)}${card(title('资料管理'),`<p>重装和正常卸载都会保留已有资料。换机前请先备份工作台的数据目录。</p>${link('查看使用指南','knowledge?category=使用指南')}`)}</div></div>`;
+  }
+  const renderers={home,agenda,metrics,intel,knowledge,drafts,team,audit};
+  function render(keep=false) {
+    const view=$('workspace'), pos=window.scrollY, old=view.querySelector('#query');
+    const input=old?{value:old.value,focus:old===document.activeElement,from:old.selectionStart,to:old.selectionEnd}:null;
+    const opened=keep?[...view.querySelectorAll('details[open]')].map(x=>x.dataset.doc || x.querySelector('summary')?.textContent):[];
+    const focus=document.activeElement;
+    const key=keep && view.contains(focus) && focus.dataset.action ? [focus.dataset.action,focus.dataset.value,focus.dataset.prompt] : null;
+    state.stopGlobe?.(); state.stopGlobe=null;
+    view.innerHTML=renderers[state.page](state.ov,state.extra);
+    view.querySelectorAll('.icon-button[data-action="copy"]').forEach(b=>{b.title='复制处理指令'; b.setAttribute('aria-label',b.title);});
+    if ($('globe') && window.createGlobe) state.stopGlobe=window.createGlobe($('globe'));
+    if (keep) {
+      view.querySelectorAll('details').forEach(x=>x.open=opened.includes(x.dataset.doc||x.querySelector('summary')?.textContent));
+      if (input && $('query')) {
+        $('query').value=input.value;
+        if (input.focus) { $('query').focus({preventScroll:true}); $('query').setSelectionRange(input.from,input.to); }
+      }
+      if (key) [...view.querySelectorAll('[data-action]')].find(b=>b.dataset.action===key[0] && b.dataset.value===key[1] && b.dataset.prompt===key[2])?.focus({preventScroll:true});
+      window.scrollTo(0,pos);
+    }
+  }
+  async function read(path,signal) {
+    const r=await fetch(path,{cache:'no-store',signal});
+    if (!r.ok) throw new Error('资料读取失败 '+r.status);
+    return r.json();
+  }
+  function selectedDay(value, fallback) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(value)||value<'1900-01-01'||value>'2199-12-24') return fallback;
+    try {return shift(value,0)===value?value:fallback;} catch {return fallback;}
+  }
+  async function loadPage(o,signal,manual) {
+    const get=path=>read('/api/'+path,signal);
+    switch(state.page) {
+      case 'home': case 'team': {
+        if (manual || !state.team || Date.now()-state.teamTime>180000 || state.page==='team' && !state.signature) {
+          try {const data=await get('team'); if (!signal.aborted) { state.team=data; state.teamTime=Date.now(); }}
+          catch (err) { if (state.page==='team' || signal.aborted) throw err; }
+        }
+        return state.team;
+      }
+      case 'agenda': {
+        const d=o.agenda.date;
+        if (!d) return null;
+        const day=selectedDay(f.selected,d); let start=selectedDay(f.week,d);
+        if (day<start || day>shift(start,6)) start=day;
+        const forDay=day=>day===d?o.agenda:get('agenda?date='+day);
+        const selected=await forDay(day);
+        return {selected,week:start===day?selected:await forDay(start)};
+      }
+      case 'knowledge': {
+        const getDocs=()=>get('knowledge?'+new URLSearchParams({q:f.q,category:f.cat,offset:f.offset,limit:12}));
+        const data=await getDocs();
+        if (!signal.aborted && !data.documents.length && f.offset) {f.offset=0;return getDocs();}
+        return data;
+      }
+      case 'drafts':return get('drafts?status=all');
+      case 'audit':return get('audit');
+      default: return null;
+    }
+  }
+  function service(ok) {
+    state.offline=!ok;
+    $('status').classList.toggle('disconnected',!ok);
+    $('status').innerHTML=ok?'<i></i>本机已连接':'<i></i>更新失败';
+    $('problem').hidden=ok;
+    if (!ok) $('problem').innerHTML=`<span>${state.signature?'更新失败，当前显示上次读取的资料。':'暂时无法读取本机资料。'}请检查工作台是否已打开，或请工作助手运行诊断。</span>${act('重新连接','refresh','refresh','btn small')}`;
+  }
+  async function update({manual=false,enter=false,force=false}={}) {
+    if (state.refresh && !manual && !enter && !force) return;
+    state.refresh?.abort(); const controller=state.refresh=new AbortController();
+    const signal=controller.signal, id=++state.request;
+    const timer=setTimeout(()=>controller.abort(),9000);
+    state.lastDay=clock().toISOString().slice(0,10);
+    $('refresh').classList.add('spinning'); $('workspace').setAttribute('aria-busy','true');
+    try {
+      const overview=read('/api/overview',signal);
+      const [o,extra]=await Promise.all([overview, ['home','team'].includes(state.page)
+        ? loadPage(null,signal,manual) : overview.then(data=>signal.aborted?null:loadPage(data,signal,manual))]);
+      if (id!==state.request) return;
+      state.skew=o.now*1000-Date.now();
+      const {now,started_at,brief,...stable}=o;
+      const sig=JSON.stringify([state.page,stable,extra]);
+      state.ov=o; state.extra=extra;
+      $('pending').hidden=!o.draft_counts.pending; $('pending').textContent=num(o.draft_counts.pending);
+      $('brand').textContent=o.brand?.workbench||'老板工作台';
+      $('version').textContent='老板工作台 · '+o.version;
+      $('updated').textContent='上次更新 '+timeText(clock())+' · 自动刷新';
+      if (force || enter || sig!==state.signature) { render(!enter && !force && !!state.signature); state.signature=sig; }
+      service(true); tick();
+      if (enter) {
+        $('workspace').focus({preventScroll:true});
+        if (state.page==='agenda' && new URLSearchParams(location.hash.split('?')[1]).get('view')==='todo') {
+          document.querySelector('.todos')?.scrollIntoView({block:'nearest'});
+        }
+      }
+      if (manual) toast('已读取本机记录');
+    } catch (err) {
+      if (id!==state.request) return;
+      controller.abort();
+      service(false);
+      if (!state.signature) $('workspace').innerHTML=blank('info','看板尚未就绪','重新打开桌面的「打开老板工作台」后重试。',use('diagnose','复制诊断指令'));
+      if (err.name!=='AbortError') console.warn('工作台更新未完成',err);
+    } finally {
+      clearTimeout(timer);
+      if (id===state.request) {state.nextUpdate=Date.now()+15000; state.refresh=null; $('refresh').classList.remove('spinning'); $('workspace').setAttribute('aria-busy','false');}
+    }
+  }
+  function menu(open) {
+    document.body.classList.toggle('nav-open',open); $('shade').hidden=!open;
+    const toggle=document.querySelector('.hamburger');toggle.setAttribute('aria-expanded',String(open));
+    $('rail').inert=!open && matchMedia('(max-width: 900px)').matches;
+    document.querySelector('.shell').inert=open;
+    if (open) $('navigation').querySelector('[aria-current]')?.focus();
+  }
+  function route() {
+    const [key,query='']=location.hash.slice(1).split('?');
+    const page=Object.prototype.hasOwnProperty.call(pages,key)?key:'home';
+    const args=new URLSearchParams(query);
+    if (key && key!==page) history.replaceState(null,'','#home');
+    menu(false); closeDialog();
+    f.selected=args.get('date')||''; f.week=args.get('start')||'';
+    if (page==='knowledge') Object.assign(f,{q:'',cat:args.get('category')==='使用指南'?'使用指南':'',offset:0});
+    if (state.page!==page) {
+      if (page==='agenda') f.todo='all';
+      if (page==='audit') f.audit=0;
+      if (page==='drafts') f.draft='all';
+      if (page==='intel') f.intel='all';
+    }
+    state.page=page; state.signature='';
+    $('location').textContent=pages[page][0]; document.title=pages[page][0]+' · 老板工作台';
+    document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.page===page) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');});
+    state.stopGlobe?.(); state.stopGlobe=null;
+    $('workspace').innerHTML='<div class="waiting">正在读取本机资料…</div>'; window.scrollTo(0,0);
+    update({enter:true});
+  }
+  function tick() {
+    if (document.hidden) return;
+    const d=clock(); $('clock').textContent=timeText(d);
+    if (!state.refresh && (state.lastDay!==d.toISOString().slice(0,10) || Date.now()>=state.nextUpdate)) update();
+  }
+  function jumpDay(day) {
+    const value=selectedDay(day,'');
+    if (!value) return toast('请选择有效的日期');
+    location.hash='agenda?date='+value+'&start='+value;
+  }
+  function showPalette() {
+    setDialog('页面和指令',`<label class="search-field">${icon('search')}<input type="search" id="lookup" placeholder="输入页面名称或任务关键词" aria-label="搜索页面和指令" autocomplete="off"></label><div id="choices"></div>`);
+    palette(); $('lookup').focus();
+  }
+  document.addEventListener('click',e=>{
+    const a=e.target.closest('a');
+    if (a && a.getAttribute('href')?.startsWith('#')) {
+      closeDialog(); menu(false);
+      if (a.classList.contains('skip')) {e.preventDefault(); $('workspace').focus();return;}
+      if (location.hash===a.hash) {e.preventDefault();route();} return;
+    }
+    const b=e.target.closest('[data-action]');
+    if (!b) return;
+    const v=b.dataset.value;
+    switch(b.dataset.action) {
+      case 'menu': menu(!document.body.classList.contains('nav-open')); return;
+      case 'theme': {
+        const root=document.documentElement;
+        root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';
+        try {localStorage.setItem('boss_workbench_theme',root.dataset.theme);} catch {}
+        updateTheme();return;
+      }
+      case 'refresh': update({manual:true});return;
+      case 'palette': showPalette();return;
+      case 'morning': morning();return;
+      case 'help': menu(false); help();return;
+      case 'copy': clipboard(b.dataset.prompt);return;
+      case 'close': closeDialog();return;
+      case 'prev': case 'next': jumpDay(shift(state.extra.week.date,b.dataset.action==='prev'?-7:7));return;
+      case 'today': location.hash='agenda';return;
+      case 'todoFilter':f.todo=v;break;
+      case 'series':f.series=Number(v);break;
+      case 'draftFilter':f.draft=v;break;
+      case 'intelFilter':f.intel=v;break;
+      case 'auditPage':f.audit=Number(v);render();window.scrollTo(0,0);return;
+      case 'category': case 'reset': {
+        if (b.dataset.action==='reset') f.q='';
+        f.cat=v||''; f.offset=0;
+        // 仅将公开的指南入口放进地址栏，不把公司分类和搜索词写入浏览历史。
+        history.replaceState(null,'',f.cat==='使用指南'?'#knowledge?category=使用指南':'#knowledge');
+        update({force:true});return;
+      }
+      case 'knowledgePage': f.offset=Number(v);update({force:true});window.scrollTo(0,0);return;
+      default:return;
+    }
+    render(true);
+  });
+  $('dialog').addEventListener('click',e=>{if (e.target===$('dialog')) closeDialog();});
+  document.addEventListener('input',e=>{if (e.target.id==='lookup') palette(e.target.value);});
+  document.addEventListener('change',e=>{if (e.target.id==='date'&&e.target.value) jumpDay(e.target.value);});
+  document.addEventListener('submit',e=>{
+    if (e.target.id==='knowledge-search') {e.preventDefault();f.q=$('query').value.trim();f.offset=0;update({force:true});}
+  });
+  document.addEventListener('keydown',e=>{
+    if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='k') {e.preventDefault();menu(false);showPalette();return;}
+    if (e.key==='Escape' && $('dialog').hasAttribute('open')) {e.preventDefault();closeDialog();return;}
+    if (e.key==='Escape' && document.body.classList.contains('nav-open')) {menu(false);document.querySelector('.hamburger').focus();}
+    if (e.target.id==='lookup' && e.key==='Enter' && !e.isComposing) { e.preventDefault();$('choices').querySelector('.picker')?.click(); }
+  });
+  document.addEventListener('visibilitychange',()=>{if (!document.hidden) {tick();update();}});
+  window.addEventListener('hashchange',route);
+  matchMedia('(max-width: 900px)').addEventListener('change',()=>menu(false));
+  navigation(); route(); setInterval(tick,1000);
+})();

@@ -137,6 +137,7 @@ def _team() -> dict[str, Any]:
     except Exception as e:
         out["error"] = f"{type(e).__name__}: {e}"
     if LOCAL_ONLY:
+        out["preview"] = os.environ.get("BOSS_STATION_PREVIEW") == "1"
         try:
             checked = _installed_team(wb)
         except (OSError, ValueError, ImportError, KeyError, TypeError, AttributeError):
