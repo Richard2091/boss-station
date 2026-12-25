@@ -1,0 +1,105 @@
+"""只在独立临时目录中测试，禁止接触本机业务文件。"""
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Workbench(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="本机 验收 ")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.data = self.root / "独立的数据"
+        self.env = {**os.environ, "BOSS_STATION_DATA": str(self.data), "PYTHONUTF8": "1",
+                    "WORKBUDDY_CONFIG_DIR": str(self.root / "工作助手")}
+        shutil.copytree(ROOT / "core", self.root / "core", ignore=shutil.ignore_patterns("wx", "__pycache__"))
+
+    def run_cli(self, *args, ok=True):
+        p = subprocess.run([sys.executable, "-I", "core/cli.py", *args], cwd=self.root, env=self.env,
+                           text=True, encoding="utf-8", capture_output=True, timeout=30)
+        if ok is not None:
+            self.assertEqual(p.returncode == 0, ok, (args, p.stdout, p.stderr))
+        return json.loads(p.stdout)
+
+    def test_parallel_drafts(self):
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            rows = list(pool.map(lambda i: self.run_cli("draft", "create", "--target", "测试", "--text", f"保密样本{i}"), range(24)))
+            self.assertEqual(len({r["draft"]["id"] for r in rows}), 24)
+            decisions = list(pool.map(lambda a: self.run_cli("draft", a, "d-0001", ok=None), ["confirm", "reject"]))
+        self.assertEqual(sum(r["ok"] for r in decisions), 1)
+        self.assertEqual(len(self.run_cli("draft", "list", "--status", "all")["drafts"]), 24)
+        audit = self.run_cli("audit", "--limit", "100")["audit"]
+        self.assertEqual(len(audit), 25)
+        self.assertNotIn("保密样本", str(audit))
+
+    def test_do_not_overwrite_corrupt_files(self):
+        self.data.mkdir()
+        path = self.data / "state.json"
+        for original in ['{"drafts":', '[]', '{"drafts":123}', '{"schema":999}']:
+            path.write_text(original, encoding="utf-8")
+            self.run_cli("draft", "create", "--target", "测试", "--text", "样本", ok=False)
+            self.assertEqual(original, path.read_text(encoding="utf-8"))
+
+    def test_schedule(self):
+        action = self.run_cli("schedule", "add", "--date", "明天", "--time", "9点半", "--end", "10:30", "--title", "商会例会")
+        sid = action["item"]["id"]
+        second = self.run_cli("schedule", "add", "--date", "明天", "--time", "10:00", "--title", "测试")
+        self.assertEqual([sid], second["conflicts_with"])
+        for arg in ("--title", "--time"):
+            self.run_cli("schedule", "update", sid, arg, "", ok=False)
+        self.assertEqual(self.run_cli("brief", "--kind", "evening")["agenda"]["schedule"][0]["title"], "商会例会")
+        self.assertEqual(self.run_cli("chamber", "weekly")["upcoming_events"][0]["id"], sid)
+        self.run_cli("schedule", "cancel", sid)
+        self.assertFalse(self.run_cli("schedule", "list", "--date", "明天")["conflicts"])
+
+    def test_knowledge(self):
+        self.run_cli("init-templates")
+        self.assertTrue((self.data / "knowledge.json").is_file())
+        seed = self.run_cli("knowledge")["count"]
+        self.assertGreaterEqual(seed, 4)
+        args = ("knowledge", "add", "--title", "项目代号", "--text", "蓝鲸项目负责人为小明", "--source", "会议纪要")
+        for _ in range(2):
+            self.run_cli(*args)
+            self.run_cli("init-templates")
+        self.assertEqual(self.run_cli("knowledge")["count"], seed + 1)
+        self.assertIn("小明", self.run_cli("ask", "--question", "蓝鲸项目负责人是谁？")["answer"])
+        self.assertIn("会议纪要", self.run_cli("ask", "--question", "项目代号")["sources"])
+        self.run_cli("knowledge", "add", "--title", "空白", "--text", "", ok=False)
+
+    def test_report(self):
+        path = self.root / "模拟报表.csv"
+        rows = "指标,数值,单位,期间,口径,来源\n回款,0,万元,2026-11,到账,测试报表\n回款,80,万元,2026-12,到账,测试报表\n"
+        path.write_text(rows, encoding="utf-8-sig")
+        args = ("metrics", "import", "--file", str(path))
+        self.run_cli(*args)
+        self.assertTrue(self.run_cli("metrics")["empty"])
+        for _ in range(2):
+            self.run_cli(*args, "--apply")
+        current = self.run_cli("metrics")
+        self.assertEqual(len(current["kpis"]), 1)
+        self.assertIn("80", self.run_cli("ask", "--question", "回款是多少")["answer"])
+        self.assertIn("0万元", self.run_cli("ask", "--question", "2026-11回款")["answer"])
+        self.assertEqual(len(current["data_sources"]), 1)
+        path.write_text(rows.replace("80", "NaN"), encoding="utf-8")
+        self.run_cli(*args, "--apply", ok=False)
+        self.assertEqual(current, self.run_cli("metrics"))
+
+    def test_intel(self):
+        args = ("intel", "quote", "--name", "测试品", "--source", "样本", "--asof", "2026-01-01")
+        self.run_cli(*args, "--value", "nan", "--unit", "元", ok=False)
+        self.run_cli(*args, "--value", "1", ok=False)
+        self.run_cli(*args, "--value", "1", "--unit", "元")
+        self.run_cli(*args, "--value", "2", "--unit", "美元", ok=False)
+        self.assertEqual(self.run_cli("intel", "quotes")["quotes"][0]["value"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

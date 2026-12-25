@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import http.client
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class LocalServer(unittest.TestCase):
+    def test_bare_install(self):
+        with tempfile.TemporaryDirectory(prefix="验收 目录 ") as folder:
+            base = Path(folder)
+            shutil.copytree(ROOT / "core", base / "core", ignore=shutil.ignore_patterns("wx", "__pycache__", "config.py", "main.py"))
+            shutil.copytree(ROOT / "web", base / "web")
+            env = dict(os.environ, BOSS_STATION_DATA=str(base / "data"), WORKBUDDY_CONFIG_DIR=str(base / "workbuddy"))
+            control = base / "data/logs/service.json"
+            p = subprocess.Popen([sys.executable, "-I", "-B", "core/desktop.py", "--port", "49753"], cwd=base, env=env)
+            try:
+                for _ in range(100):
+                    if control.exists() or p.poll() is not None:
+                        break
+                    time.sleep(.05)
+                self.assertTrue(control.exists())
+                info = json.loads(control.read_text(encoding="utf-8"))
+
+                def call(path, method="GET", status=200, headers=None):
+                    con = http.client.HTTPConnection("127.0.0.1", info["port"], timeout=5)
+                    try:
+                        con.request(method, path, headers=headers or {})
+                        r = con.getresponse()
+                        self.assertEqual(status, r.status, path)
+                        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+                        raw = r.read()
+                        return json.loads(raw) if "json" in r.getheader("Content-Type") else raw
+                    finally:
+                        con.close()
+                health = call("/health")
+                self.assertTrue(health["local_only"])
+                self.assertEqual(health["app"], "boss-station")
+                self.assertEqual(health["instance"], info["instance"])
+                for route in ["/", "/app.js", "/styles.css", "/api/brief", "/api/team", "/api/intel", "/api/agenda",
+                              "/api/metrics", "/api/audit", "/api/proactive", "/api/snapshot", "/api/drafts"]:
+                    self.assertTrue(call(route))
+                self.assertGreaterEqual(call("/api/overview")["knowledge"]["builtin"], 7)
+                self.assertTrue(call("/api/knowledge")["documents"][0]["content"])
+                call("/api/overview", "POST", 405)
+                call("/data/state.json", status=404)
+                call("/api/overview", headers={"Host": "invalid.example"}, status=403)
+                control.unlink()
+                self.assertEqual(p.wait(timeout=6), 0)
+            finally:
+                if p.poll() is None:
+                    p.terminate()
+                    p.wait(timeout=5)
