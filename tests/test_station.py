@@ -1,5 +1,6 @@
 """只在独立临时目录中测试，禁止接触本机业务文件。"""
 import concurrent.futures
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -73,6 +74,76 @@ class Workbench(unittest.TestCase):
         self.assertCountEqual(self.run_cli("brief", "--kind", "weekly")["agenda"]["conflicts"], pairs)
         self.run_cli("schedule", "cancel", pairs[1][0])
         self.assertEqual(self.run_cli("brief", "--kind", "morning")["agenda"]["conflicts"], [])
+
+    def test_exact_draft_and_todo_lookup(self):
+        closed = self.run_cli("draft", "create", "--target", "甲", "--text", "旧稿")["draft"]["id"]
+        self.run_cli("draft", "confirm", closed)
+        pending = self.run_cli("draft", "create", "--target", "乙", "--text", "新稿")["draft"]["id"]
+        done = self.run_cli("todo", "add", "--title", "已处理")["item"]["id"]
+        self.run_cli("todo", "done", done)
+        todo = self.run_cli("todo", "add", "--title", "待处理")["item"]["id"]
+        for command, option, key, old, new, status in (
+            ("draft", "--draft-id", "drafts", closed, pending, "pending"),
+            ("todo", "--id", "todos", done, todo, "open"),
+        ):
+            with self.subTest(command=command):
+                def ids(*args):
+                    return [row["id"] for row in self.run_cli(command, "list", *args)[key]]
+
+                self.assertEqual(ids(), [new])
+                self.assertEqual(ids(option, old), [old])
+                self.assertEqual(ids(option, old, "--status", status), [])
+                self.assertEqual(ids(option, new, "--status", "all"), [new])
+                self.assertEqual(ids(old), [old])
+                self.assertEqual(ids(option, "不存在"), [])
+                self.run_cli(command, "list", option, "", ok=False)
+                self.run_cli(command, "list", new, option, old, ok=False)
+
+    def test_exact_schedule_lookup(self):
+        today = self.run_cli("schedule", "add", "--date", "今天", "--title", "今日例会")["item"]
+        later = (dt.date.today() + dt.timedelta(days=10)).isoformat()
+        sid = self.run_cli("schedule", "add", "--date", later, "--title", "下次例会")["item"]["id"]
+        self.assertEqual(self.run_cli("schedule", "list")["schedule"], [today])
+        self.assertEqual(self.run_cli("schedule", "list", "--id", sid)["schedule"][0]["date"], later)
+        self.run_cli("schedule", "cancel", sid)
+        for args in [("--id", sid), (sid,), ("--id", sid, "--date", later)]:
+            result = self.run_cli("schedule", "list", *args)
+            self.assertEqual(result["count"], 1)
+            self.assertEqual(result["schedule"][0]["status"], "cancelled")
+            self.assertEqual(result["schedule"][0]["id"], sid)
+        for args in [("--id", sid, "--date", "今天"), ("--id", sid, "--days", "7"),
+                     ("--id", "不存在"), ("--date", later)]:
+            self.assertEqual(self.run_cli("schedule", "list", *args)["schedule"], [])
+        self.run_cli("schedule", "list", "--id", " ", ok=False)
+
+    def test_evening_brief_completed_today(self):
+        today = dt.date.today()
+        yesterday = (today - dt.timedelta(days=1)).isoformat()
+        tomorrow = (today + dt.timedelta(days=1)).isoformat()
+        self.data.mkdir()
+        path = self.data / "agenda.json"
+        original = json.dumps({
+            "schedule": [
+                {"id": "s1", "title": "复盘", "date": today.isoformat(), "status": "done", "time": "09:00"},
+                {"id": "s2", "title": "取消", "date": today.isoformat(), "status": "cancelled"},
+                {"id": "s3", "title": "昨会", "date": yesterday, "status": "done"},
+                {"id": "s4", "title": "明会", "date": tomorrow, "status": "planned"},
+            ],
+            "todos": [
+                {"id": "t1", "title": "补交", "due": yesterday, "status": "done", "closed_at": f"{today} 09:00:00"},
+                {"id": "t2", "title": "提前", "due": today.isoformat(), "status": "done", "closed_at": f"{yesterday} 18:00:00"},
+                {"id": "t3", "title": "放弃", "status": "dropped", "closed_at": f"{today} 10:00:00"},
+                {"id": "t4", "title": "未办", "status": "open"},
+            ],
+        })
+        path.write_text(original, encoding="utf-8")
+        brief = self.run_cli("brief", "--kind", "evening")["agenda"]
+        self.assertEqual([row["id"] for row in brief["schedule"]], ["s4"])
+        self.assertEqual([row["id"] for row in brief["todos"]], ["t4"])
+        self.assertEqual([row["id"] for row in brief["completed_schedule_today"]], ["s1"])
+        self.assertEqual([row["id"] for row in brief["completed_todos_today"]], ["t1"])
+        self.assertEqual(brief["completed_todos_today"][0]["closed_at"], f"{today} 09:00:00")
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
 
     def test_knowledge(self):
         self.run_cli("init-templates")

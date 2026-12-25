@@ -31,6 +31,16 @@ def out(obj: Any) -> None:
         raise SystemExit(1)
 
 
+def _record_id(positional: str | None, option: str | None) -> str | None:
+    """空编号或冲突的编号不能退化为查询整个列表或误处理别的记录。"""
+    values = {v.strip() for v in (positional, option) if v is not None}
+    if "" in values:
+        raise SystemExit("记录编号不能为空")
+    if len(values) > 1:
+        raise SystemExit("两处记录编号不一致，请核对后重试")
+    return next(iter(values), None)
+
+
 # ---------------------------------------------------------------- 草稿闸门
 @store.transaction()
 def cmd_draft(a: argparse.Namespace) -> None:
@@ -58,8 +68,8 @@ def cmd_draft(a: argparse.Namespace) -> None:
         out({"ok": True, "draft": d, "message": "已生成待确认草稿，未发送任何内容"})
         return
 
+    did = _record_id(a.draft_id_pos, a.draft_id)
     if action in ("confirm", "reject"):
-        did = getattr(a, "draft_id_pos", None) or a.draft_id
         if not did:
             raise SystemExit(f"draft {action} 需要草稿 id")
         d = next((x for x in drafts if str(x.get("id")) == str(did)), None)
@@ -81,8 +91,9 @@ def cmd_draft(a: argparse.Namespace) -> None:
         return
 
     # list
-    status = a.status or "pending"
-    rows = [d for d in drafts if status == "all" or d.get("status") == status]
+    status = a.status or ("all" if did else "pending")
+    rows = [d for d in drafts if (not did or d.get("id") == did)
+            and (status == "all" or d.get("status") == status)]
     out({"drafts": list(reversed(rows))})
 
 
@@ -212,19 +223,26 @@ def cmd_proactive(a: argparse.Namespace) -> None:
 def cmd_schedule(a: argparse.Namespace) -> None:
     from . import agenda
     act = a.action
+    sid = _record_id(a.item_id, a.id_opt)
     if act == "list":
-        start = agenda.parse_date(a.date, default=agenda.today())
-        days = a.days or 1
-        items = agenda.schedule_between(start, days, include_closed=bool(a.all))
-        out({"from": start.isoformat(), "days": days, "count": len(items), "schedule": items,
+        if sid and a.date is None and a.days is None:
+            start = days = None
+            items = agenda.load()["schedule"]
+        else:
+            start = agenda.parse_date(a.date, default=agenda.today())
+            days = a.days or 1
+            items = agenda.schedule_between(start, days, include_closed=bool(a.all or sid))
+        if sid:
+            items = [x for x in items if x.get("id") == sid]
+        empty = "未查到符合条件的日程编号。" if sid else "这段时间还没有记录日程。"
+        out({"from": start.isoformat() if start else None, "days": days, "count": len(items), "schedule": items,
              "conflicts": agenda.conflicts(items),
-             "note": "" if items else "这段时间还没有记录日程。"})
+             "note": "" if items else empty})
         return
     if act == "add":
         out(agenda.add_schedule(date=a.date, time_=a.time, title=a.title or "", end=a.end, place=a.place or "",
                                 people=a.people or "", note=a.note or "", source=a.source or "董事长口述"))
         return
-    sid = a.item_id or a.id_opt
     if not sid:
         raise SystemExit("缺少日程 id（如 s-0003）")
     if act == "update":
@@ -238,21 +256,24 @@ def cmd_schedule(a: argparse.Namespace) -> None:
 def cmd_todo(a: argparse.Namespace) -> None:
     from . import agenda
     act = a.action
+    tid = _record_id(a.item_id, a.id_opt)
     if act == "list":
-        if (a.status or "open") == "open":
+        status = a.status or ("all" if tid else "open")
+        if status == "open":
             items = agenda.open_todos()
         else:
             items = agenda.load()["todos"]
-            if a.status != "all":
-                items = [x for x in items if x.get("status") == a.status]
+            if status != "all":
+                items = [x for x in items if x.get("status") == status]
             items = list(reversed(items))
+        if tid:
+            items = [x for x in items if x.get("id") == tid]
         out({"count": len(items), "todos": items})
         return
     if act == "add":
         out(agenda.add_todo(title=a.title or "", due=a.due, priority=a.priority or "normal",
                             source=a.source or "董事长口述", note=a.note or ""))
         return
-    tid = a.item_id or a.id_opt
     if not tid:
         raise SystemExit("缺少待办 id（如 t-0002）")
     out(agenda.close_todo(tid, {"done": "done", "drop": "dropped", "reopen": "open"}[act]))
@@ -330,14 +351,26 @@ def _intel_brief() -> dict[str, Any]:
 def _agenda_brief(kind: str) -> dict[str, Any]:
     from . import agenda
     try:
-        snap = agenda.snapshot()
+        with store.transaction():
+            snap = agenda.snapshot()
+            if kind == "evening":
+                closed = [x for x in agenda.load()["todos"] if x.get("status") == "done"
+                          and str(x.get("closed_at", ""))[:10] == snap["date"]]
     except Exception as e:  # 日程文件坏了也不能拖垮晨报
         return {"error": f"{type(e).__name__}: {e}"}
     slim = lambda it: {k: it.get(k, "") for k in ("id", "date", "time", "end", "title", "place", "people", "status")}
     todo = lambda it: {k: it.get(k, "") for k in ("id", "title", "due", "priority", "overdue")}
+    completed = {}
     if kind == "evening":
         sched = [slim(x) for x in snap["tomorrow"]]
         label = "明天的日程"
+        completed = {
+            "completed_schedule_today": [slim(x) for x in snap["today"] if x.get("status") == "done"],
+            "completed_todos_today": [
+                {k: x.get(k, "") for k in ("id", "title", "due", "priority", "status", "closed_at")}
+                for x in closed
+            ],
+        }
     elif kind in ("weekly", "monthly"):
         sched = [slim(x) for x in snap["week"]]
         label = "未来 7 天日程"
@@ -351,6 +384,7 @@ def _agenda_brief(kind: str) -> dict[str, Any]:
         "todos_open": snap["todos_open"],
         "todos_overdue": snap["todos_overdue"],
         "todos": [todo(x) for x in snap["todos"][:8]],
+        **completed,
         "source_note": "仅包含工作台中记录的本机日程。",
     }
 
@@ -395,9 +429,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     d = sub.add_parser("draft", help="对外内容起草→确认→审计闸门")
     d.add_argument("action", choices=["create", "list", "confirm", "reject"], nargs="?", default="list")
-    d.add_argument("draft_id_pos", nargs="?", default=None, help="confirm/reject 的草稿 id（位置参数）")
+    d.add_argument("draft_id_pos", nargs="?", default=None, help="用于查阅、定稿或放弃的草稿编号")
     d.add_argument("--text"); d.add_argument("--target"); d.add_argument("--source")
-    d.add_argument("--message-id"); d.add_argument("--draft-id"); d.add_argument("--status", default="pending")
+    d.add_argument("--message-id"); d.add_argument("--draft-id"); d.add_argument("--status")
     d.set_defaults(fn=cmd_draft)
 
     au = sub.add_parser("audit"); au.add_argument("--limit", type=int, default=20); au.set_defaults(fn=cmd_audit)
@@ -424,7 +458,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sc = sub.add_parser("schedule", help="本机日程（只记董事长自己的安排，不发邀请）")
     sc.add_argument("action", nargs="?", default="list", choices=["list", "add", "update", "done", "cancel", "restore"])
-    sc.add_argument("item_id", nargs="?", default=None, help="update/done/cancel/restore 的日程 id")
+    sc.add_argument("item_id", nargs="?", default=None, help="用于查阅或调整的日程编号")
     sc.add_argument("--id", dest="id_opt"); sc.add_argument("--date"); sc.add_argument("--days", type=int)
     sc.add_argument("--time"); sc.add_argument("--end"); sc.add_argument("--title"); sc.add_argument("--place")
     sc.add_argument("--people"); sc.add_argument("--note"); sc.add_argument("--source")
@@ -433,10 +467,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     td = sub.add_parser("todo", help="本机待办")
     td.add_argument("action", nargs="?", default="list", choices=["list", "add", "done", "drop", "reopen"])
-    td.add_argument("item_id", nargs="?", default=None, help="done/drop/reopen 的待办 id")
+    td.add_argument("item_id", nargs="?", default=None, help="用于查阅或调整的待办编号")
     td.add_argument("--id", dest="id_opt"); td.add_argument("--title"); td.add_argument("--due")
     td.add_argument("--priority", choices=["high", "normal"]); td.add_argument("--source"); td.add_argument("--note")
-    td.add_argument("--status", default="open", choices=["open", "done", "dropped", "all"])
+    td.add_argument("--status", choices=["open", "done", "dropped", "all"])
     td.set_defaults(fn=cmd_todo)
 
     ie = sub.add_parser("intel", help="本机情报库：新闻简报 / 行业情报 / 行情（只收有来源的）")

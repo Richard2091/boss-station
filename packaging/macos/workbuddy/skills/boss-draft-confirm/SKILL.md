@@ -11,10 +11,13 @@ description: "起草回复、通知、公函或邀请，按编号查看草稿，
 
 ```sh
 __BOSS_CLI__ draft list
+__BOSS_CLI__ draft list --draft-id '{草稿编号}'
 __BOSS_CLI__ draft list --status all
 __BOSS_CLI__ draft create --target '{收件对象}' --text '{完整正文}' --source '{依据}'
 __BOSS_CLI__ audit --limit 10
 ```
+
+用户给出编号时按编号查阅，可查已定稿或已放弃的草稿。结果为空时说明未找到该编号，不展示或处理其他草稿。
 
 用户要求起草时，核对对象、目的和语气。金额、日期、职务和对外承诺必须有依据，缺项标为“待核”。先查待确认队列以免重复。创建成功后按原文展示收件对象、全文和编号，并说明尚未发送。只想润色或比较措辞时可在对话中讨论，不擅自建立多份草稿。
 

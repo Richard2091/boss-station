@@ -11,10 +11,14 @@ description: "查看日程、检查会议冲突、记会、改期、取消、恢
 
 ```sh
 __BOSS_CLI__ schedule list --date 今天 --days 7
+__BOSS_CLI__ schedule list --id '{日程编号}'
 __BOSS_CLI__ schedule list --date '{日期}' --days 1 --all
+__BOSS_CLI__ todo list --id '{待办编号}'
 __BOSS_CLI__ todo list --status open
 __BOSS_CLI__ todo list --status all
 ```
+
+用户给出编号时先按编号查阅，默认覆盖所有日期和状态。若未找到，说明具体编号并停止操作。检查时间冲突时另查当天的完整安排。
 
 使用本机时区。相对日期先换算成具体年月日并在回复中写明。跨时区或日期不明确时先核实。时间为 24 小时制，全天事项不填写起止时间。已完成或取消的会议可用 --all 查到。待办优先列逾期、今天截止和高优先级项目。
 
