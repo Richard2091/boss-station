@@ -1,0 +1,21 @@
+老板工作台 · 随附组件与许可证
+
+本包使用 Astral 的 python-build-standalone 项目发布的 CPython 3.13.18 可重定位运行环境。上游构建版本 20261215。原始运行环境压缩包仅更改了文件名，内容未修改。安装时只展开匹配本机架构的一份。
+
+来源
+https://github.com/astral-sh/python-build-standalone/releases/tag/20261215
+
+runtime/arm64.tar.gz
+cpython-3.13.18+20261215-aarch64-apple-darwin-install_only_stripped.tar.gz
+SHA256 d48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8
+
+runtime/x86_64.tar.gz
+cpython-3.13.18+20261215-x86_64-apple-darwin-install_only_stripped.tar.gz
+SHA256 f42a1c210e73a27dcbecb5bafc0ef6733b5d9f2606c73fc714ecef3e3428cfc0
+
+licenses/ 保留了同版本完整构建提供的许可证原文，其中包含可能未用于本机架构的组件。运行环境内的 LICENSE.txt、各组件所附许可声明及作者信息按原样保留。相应组件由各自权利人依其许可条款授权。
+
+许可证原文取自 cpython-3.13.18+20261215-aarch64-apple-darwin-pgo+lto-full.tar.zst 的 python/licenses/ 目录。
+SHA256 6ad47cac88184b0b23167ac7554c3a11f73f455c0df8420f4c32ec18a992759a
+
+工作助手客户端不随本包分发，需自行安装并登录。

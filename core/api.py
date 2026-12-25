@@ -9,7 +9,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from . import BUNDLE, WEB, LOCAL_ONLY, __version__, store
+from . import BUNDLE, DATA, WEB, LOCAL_ONLY, __version__, store
 
 if not LOCAL_ONLY:
     from . import legacy_api
@@ -106,6 +106,18 @@ EXPERT_DIR = BUNDLE / "workbuddy" / "experts" / "chairman-office"
 SKILLS_DIR = BUNDLE / "workbuddy" / "skills"
 
 
+def _installed_team(wb):
+    """复用随包安装器的只读比对，排除同名技能、已修改的模板和失效登记。"""
+    import importlib.util
+    path = BUNDLE / "installer/integration.py" if (BUNDLE / "installer/integration.py").is_file() else BUNDLE / "integration.py"
+    if not path.is_file():
+        return {}
+    spec = importlib.util.spec_from_file_location("_station_integration", path)
+    companion = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(companion)
+    return companion.verify(BUNDLE, wb, DATA.parent / "工作台")
+
+
 def _team() -> dict[str, Any]:
     """专家团队名单与技能安装情况：只读本机文件（仓库里的 plugin.json + ~/.workbuddy 下是否已装），不联网。"""
     from pathlib import Path
@@ -124,6 +136,16 @@ def _team() -> dict[str, Any]:
                                 for m in d.get("members", [])]})
     except Exception as e:
         out["error"] = f"{type(e).__name__}: {e}"
+    if LOCAL_ONLY:
+        try:
+            checked = _installed_team(wb)
+        except (OSError, ValueError, ImportError, KeyError, TypeError, AttributeError):
+            checked = {}
+        if checked.get("expert") and out["members"]:
+            out.update(installed=True, installed_version=out["version"])
+        verified = set(checked.get("skills", []))
+        out["skills"] = [{"name": n, "installed": n in verified} for n in skill_names]
+        return out
     try:
         if inst.is_file():
             installed = json.loads(inst.read_text("utf-8-sig"))
