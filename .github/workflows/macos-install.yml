@@ -1,110 +1,50 @@
-# 在真实的 macOS 上跑一遍一键安装（没有 Mac 也能验证 install.sh / uninstall.sh）：
-# 首次安装 → 检查服务 / launchd / 桌面图标 / WorkBuddy 接入 → 重复安装 → MCP 自测 → 全量测试 → 卸载。
-# WorkBuddy 用临时目录代替（WORKBUDDY_CONFIG_DIR），不需要真装 WorkBuddy。
-name: macOS 一键安装
+# 使用独立用户目录，不连接真实工作助手，不发布或上传客户资料和安装包。
+name: 苹果电脑客户包验收
 
 on:
-  push:
-    branches: [master]
-    paths:
-      - "installer/**"
-      - "backend/**"
-      - "mcp-server/**"
-      - "workbuddy/**"
-      - "*.command"
-      - ".github/workflows/macos-install.yml"
-  pull_request:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "core/**"
+      - "web/**"
+      - "packaging/macos/**"
+      - "tools/build_macos.py"
+      - "tools/accept_macos.py"
+      - "tests/**"
+      - ".github/workflows/macos-install.yml"
 
 permissions:
   contents: read
 
 jobs:
   install:
-    runs-on: macos-latest
+    name: ${{ matrix.name }} 安装与业务验收
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 苹果芯片
+            runner: macos-15
+            arch: arm64
+          - name: 英特尔芯片
+            runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - name: 检出代码
+        uses: actions/checkout@v6
         with:
-          python-version: "3.12"
-
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - name: 准备构建工具
+        uses: actions/setup-python@v6
         with:
-          node-version: "20"
-
-      - name: 准备假的 WorkBuddy 目录
+          python-version: "3.14"
+      - name: 核实处理器类型并运行本机回归测试
         run: |
-          # job 级 env 里不能用 runner 上下文，改为在这里写进 GITHUB_ENV，后面各步都能用
-          WORKBUDDY_CONFIG_DIR="$RUNNER_TEMP/fake-workbuddy"
-          echo "WORKBUDDY_CONFIG_DIR=$WORKBUDDY_CONFIG_DIR" >> "$GITHUB_ENV"
-          mkdir -p "$WORKBUDDY_CONFIG_DIR"
-          echo '{"mcpServers":{"other-connector":{"command":"echo"}}}' > "$WORKBUDDY_CONFIG_DIR/mcp.json"
-
-      - name: 双击入口可执行、LF 换行
-        run: |
-          test -x "安装老板工作台.command" && test -x "卸载老板工作台.command"
-          test -x installer/install.sh && test -x installer/uninstall.sh
-          if grep -l $'\r' installer/*.sh *.command; then echo "上面这些文件是 CRLF 换行"; exit 1; fi
-
-      - name: 首次安装（不提问）
-        run: bash installer/install.sh --preset chairman --yes --no-browser
-
-      - name: 检查安装结果
-        run: |
-          set -x
-          curl -fsS --noproxy '*' http://127.0.0.1:8000/health
-          curl -fsS --noproxy '*' http://127.0.0.1:8000/ | grep -q '<html'
-          plutil -lint ~/Library/LaunchAgents/com.boss-station.workbench.plist
-          plutil -lint ~/Desktop/老板工作台.app/Contents/Info.plist
-          test -x ~/Desktop/老板工作台.app/Contents/MacOS/launcher
-          launchctl print "gui/$(id -u)/com.boss-station.workbench" | head -20 || echo "launchd 不可用，安装程序已改为直接后台启动"
-          python3 - <<'EOF'
-          import json, os
-          home = os.environ["WORKBUDDY_CONFIG_DIR"]
-          servers = json.load(open(f"{home}/mcp.json"))["mcpServers"]
-          assert set(servers) == {"other-connector", "boss-workbench"}, servers
-          print("boss-workbench:", servers["boss-workbench"]["command"], servers["boss-workbench"]["args"])
-          assert os.path.isdir(f"{home}/plugins/marketplaces/my-experts/plugins/chairman-office")
-          assert os.path.isdir(f"{home}/skills/boss-morning-brief")
-          EOF
-          grep -E '^(PORT|WECHAT_TENANT)=' backend/.env
-
-      - name: 重复安装（应保留配置、不重复备份）
-        run: |
-          cp backend/.env /tmp/env.before
-          bash installer/install.sh --yes --no-browser
-          diff /tmp/env.before backend/.env
-          curl -fsS --noproxy '*' http://127.0.0.1:8000/health
-
-      - name: 桌面图标启动器（服务已在运行时直接打开）
-        run: |
-          # open 在无显示器的 CI 上可能失败，只检查启动器本身能跑完
-          PATH="/usr/bin:/bin:/usr/sbin:/sbin" perl -e 'alarm 90; exec @ARGV' ~/Desktop/老板工作台.app/Contents/MacOS/launcher || true
-          curl -fsS --noproxy '*' http://127.0.0.1:8000/health
-
-      - name: MCP 自测（连已安装的服务）
-        working-directory: mcp-server
-        env:
-          WORKBENCH_TENANT: chairman  # 和安装写进 mcp.json 的一致（董事长模板只建 chairman 租户）
-        run: node test-client.js
-
-      - name: 全量测试
-        working-directory: backend
-        run: .venv/bin/python run_tests.py
-
-      - name: 卸载（保留数据）
-        run: |
-          bash installer/uninstall.sh --yes
-          test ! -e ~/Library/LaunchAgents/com.boss-station.workbench.plist
-          test ! -e ~/Desktop/老板工作台.app
-          test -f backend/.env
-          if curl -fsS --noproxy '*' --max-time 3 http://127.0.0.1:8000/health; then echo "卸载后服务还在运行"; exit 1; fi
-          python3 -c "import json,os;s=json.load(open(os.environ['WORKBUDDY_CONFIG_DIR']+'/mcp.json'))['mcpServers'];assert list(s)==['other-connector'],s"
-
-      - name: 失败时的日志
-        if: failure()
-        run: |
-          tail -n 100 backend/logs/backend.log || true
-          tail -n 50 backend/logs/launchd.log || true
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          python3 -m unittest discover -s tests -v
+      - name: 构建双架构客户包
+        run: python3 tools/build_macos.py --download
+      - name: 验证解压、安装、资料读写、重装和卸载
+        run: python3 tools/accept_macos.py dist/老板工作台-macOS-*.zip
