@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import http.client
 import json
@@ -11,6 +12,7 @@ import plistlib
 import re
 import shlex
 import shutil
+import signal
 import subprocess as sp
 import sys
 import tempfile
@@ -27,6 +29,19 @@ FLAGS = ['-I', '-B', '-X', 'utf8']
 OPEN = '打开老板工作台.command'
 DIAGNOSE = '诊断老板工作台.command'
 PORT_MIN = 1024
+
+
+def report(message, *, file=None):
+    # 对话端或终端先关闭输出管道时，安装及本机结果文件仍应正常完成。
+    stream = file or sys.stdout
+    try:
+        print(message, file=stream, flush=True)
+    except OSError:
+        try:
+            with open(os.devnull, 'w') as sink:
+                os.dup2(sink.fileno(), stream.fileno())
+        except (OSError, ValueError):
+            pass
 
 
 def read_json(path):
@@ -142,6 +157,9 @@ class Manager:
         self.releases = self.root / 'releases'
         self.current = self.root / 'current'
         self.marker = self.root / MARK
+        self.pending = self.root / '.install-pending.json'
+        self.plan = None
+        self.cancelled = False
         self.cli = self.root / '工作台'
         self.desktop = self.home / 'Desktop' / OPEN
         self.plist = self.home / 'Library/LaunchAgents' / (LABEL + '.plist')
@@ -152,7 +170,7 @@ class Manager:
         self.out.update(root=str(self.root), data=str(self.data), cli=str(self.cli), log=str(self.logs / 'install-summary.json'))
         if args.port is not None and not PORT_MIN <= args.port <= 65535:
             raise ValueError('请使用 1024 到 65535 之间的端口。')
-        for path in (self.root, self.data, self.logs, self.releases, self.marker, self.control, self.root / '.install.lock'):
+        for path in (self.root, self.data, self.logs, self.releases, self.marker, self.pending, self.control, self.root / '.install.lock'):
             if path.is_symlink():
                 raise ValueError(f'{path.name} 指向了其他位置，已保留原文件。')
         if not self.root.resolve().is_relative_to(self.home):
@@ -161,7 +179,11 @@ class Manager:
     def warn(self, message):
         if message not in self.out['warnings']:
             self.out['warnings'].append(message)
-            print('提示：' + message, flush=True)
+            report('提示：' + message)
+
+    def checkpoint(self):
+        if self.cancelled:
+            raise RuntimeError('安装已中断，请重新运行安装程序。')
 
     def load(self):
         if self.marker.exists():
@@ -175,6 +197,11 @@ class Manager:
         if self.meta:
             self.out.update({k: self.meta[k] for k in ('version', 'build')})
             self.out.update(autostart=bool(self.meta.get('autostart')), desktop=bool(self.meta.get('desktop')))
+        if self.pending.exists() and self.args.action == 'install':
+            # 缺文件或校验失败的重试包不能触发任何遗留入口的改动。
+            verify_package(SOURCE)
+            self.checkpoint()
+            self.recover_install()
         if self.current.exists() or self.current.is_symlink():
             if not self.current.is_symlink() or not self.meta or os.readlink(self.current) != 'releases/' + self.meta['release']:
                 raise RuntimeError('发现其他程序的同名目录，已保留。')
@@ -184,10 +211,60 @@ class Manager:
         if not isinstance(name, str) or not re.fullmatch('[a-f0-9]{32}', name):
             raise ValueError('版本编号有误。')
         path = self.releases / name
-        if path.is_symlink() or (path.exists() and (not (path / MARK).is_file() or
+        if path.is_symlink() or (path.exists() and ((path / MARK).is_symlink() or not (path / MARK).is_file() or
                 (path / MARK).read_text('utf8') != OWNER + '/' + name)):
             raise RuntimeError('无法确认程序目录的归属，已保留原目录。')
         return path
+
+    def recover_install(self):
+        # 强制退出时不能运行内存中的回退。只恢复有版本归属、路径固定且内容仍匹配的入口。
+        record = read_json(self.pending)
+        if record.get('owner') != OWNER or not isinstance(record.get('files'), dict):
+            raise RuntimeError('未完成安装的标记不属于工作台，已保留原文件。')
+        target = self.release_path(record.get('target'))
+        prior = self.meta.get('release')
+        if prior == target.name:
+            # 正式标记已落盘，仅最后的临时标记清理尚未完成。
+            self.pending.unlink()
+            return
+        if prior != record.get('prior') or not target.is_dir():
+            raise RuntimeError('未完成安装的记录与现有程序不符，已保留原文件。')
+        old = self.release_path(prior) if prior else None
+        switched = self.current.is_symlink() and os.readlink(self.current) == 'releases/' + target.name
+        if not switched and (self.current.exists() or self.current.is_symlink()):
+            if not old or not self.current.is_symlink() or os.readlink(self.current) != 'releases/' + prior:
+                raise RuntimeError('发现其他程序的同名目录，已保留。')
+        paths = (self.cli, self.root / OPEN, self.root / DIAGNOSE, self.desktop, self.plist)
+        restore = {}
+        for path in paths:
+            item = record['files'].get(str(path))
+            if not item or path.is_symlink() or not path.is_file():
+                continue
+            if digest(path) != item['digest']:
+                if path in (self.cli, self.root / OPEN, self.root / DIAGNOSE) and not self.owned(path):
+                    raise RuntimeError(f'已保留中断后修改过的入口 {path}，请移走该文件后重试。')
+                continue
+            before = item.get('before')
+            if before is not None:
+                content = base64.b64decode(before, validate=True)
+                if hashlib.sha256(content).hexdigest() != self.meta.get('files', {}).get(str(path)):
+                    raise RuntimeError('旧版入口的备份校验未通过，已保留原文件。')
+                restore[path] = (content, item['mode'] & 0o777)
+            else:
+                restore[path] = None
+        if self.plist in restore and self.native:
+            self.bootout()
+        if switched:
+            self.stop()
+            self.switch(old)
+        for path, before in restore.items():
+            if before is None:
+                path.unlink(missing_ok=True)
+            else:
+                safe_write(path, *before)
+        self.pending.unlink()
+        self.remove_release(target.name)
+        self.warn('上次安装中断，已检查遗留入口，正在重新安装。')
 
     def switch(self, release):
         if release is None:
@@ -296,8 +373,16 @@ class Manager:
             if (path.is_symlink() or path.exists()) and not self.owned(path):
                 raise RuntimeError(f'已保留同名或修改过的文件 {path}。')
             self.remember(path)
+            if self.plan is not None:
+                before = self.undo[path]
+                self.plan['files'][str(path)] = {
+                    'digest': hashlib.sha256(content).hexdigest(),
+                    'before': base64.b64encode(before[0]).decode('ascii') if before else None,
+                    'mode': before[1] if before else None,
+                }
+                save(self.pending, self.plan)
             safe_write(path, content, mode)
-            meta['files'][str(path)] = digest(path)
+            meta['files'][str(path)] = hashlib.sha256(content).hexdigest()
             return True
         except (OSError, RuntimeError) as err:
             if not optional:
@@ -526,8 +611,9 @@ class Manager:
                 attempt(lambda: self.start(self.meta, port=running['port']))
 
     def install(self):
-        print('正在核对安装文件…', flush=True)
+        report('正在核对安装文件…')
         manifest = verify_package(SOURCE)
+        self.checkpoint()
         prior = self.release_path(self.meta['release']) if self.meta else None
         target = self.release_path(uuid.uuid4().hex)
         meta = dict(owner=OWNER, version=manifest['version'], build=manifest['build'], release=target.name,
@@ -542,16 +628,20 @@ class Manager:
             self.warn('当前是独立用户目录，已跳过登录项和浏览器。请用当前登录账号运行安装包。')
         try:
             self.prepare(target, manifest)
-            print('正在准备知识库和本机资料…', flush=True)
+            report('正在准备知识库和本机资料…')
             self.verify_cli(target)
+            self.checkpoint()
+            self.plan = dict(owner=OWNER, prior=self.meta.get('release'), target=target.name, files={})
             self.write_scripts(meta)
+            self.checkpoint()
             if not self.args.no_workbuddy:
-                print('正在配置工作助手技能和专家…', flush=True)
+                report('正在配置工作助手技能和专家…')
                 result = integration().install(target, self.wb, self.cli)
                 managed = bool(result.get('changed'))
                 self.integrate(result)
                 meta['workbuddy_managed'] = True
                 self.verify_workbuddy(target)
+            self.checkpoint()
             detached = self.detach()
             if prior:
                 self.stop()
@@ -561,16 +651,24 @@ class Manager:
             switched = True
             self.verify_cli()
             self.save_port(target)
+            self.checkpoint()
             if not self.args.no_start:
-                print('正在启动看板并核对首页、晨报和知识库…', flush=True)
+                report('正在启动看板并核对首页、晨报和知识库…')
                 self.start(meta, register=self.native and not self.args.no_autostart, port=self.args.port)
             self.out.update(autostart=meta['autostart'], desktop=meta['desktop'])
+            self.checkpoint()
             save(self.marker, meta)
         except Exception:
             self.restore(prior, meta, detached, previous, managed, switched)
+            if self.plan is not None:
+                self.pending.unlink(missing_ok=True)
             if target.exists() and self.current.resolve() != target:
                 shutil.rmtree(self.release_path(target.name), ignore_errors=True)
             raise
+        try:
+            self.pending.unlink(missing_ok=True)
+        except OSError:
+            self.warn('未能清理临时安装标记，下次安装时将再次核对。')
         for name in old_versions[1:]:
             try:
                 if name not in meta['versions']:
@@ -635,7 +733,7 @@ class Manager:
             except (OSError, ValueError, KeyError, RuntimeError):
                 self.warn(f'无法完整核对程序文件，已保留 {release}。')
         self.out.update(autostart=False, desktop=False, started=False, data_preserved=True)
-        print(f'已卸载。资料仍保存在 {self.data}。', flush=True)
+        report(f'已卸载。资料仍保存在 {self.data}。')
 
     def run(self):
         import fcntl
@@ -657,7 +755,7 @@ class Manager:
                     self.open_or_diagnose()
                 self.out['ok'] = True
                 if self.out['url']:
-                    print('看板已就绪。' + self.out['url'], flush=True)
+                    report('看板已就绪。' + self.out['url'])
                 if action in ('install', 'open'):
                     self.open_browser()
             except Exception as exc:
@@ -684,11 +782,18 @@ def main():
     out = dict(ok=False, action=args.action, version='', build='', started=False, url='', port=None,
                warnings=[], skills=[], expert=False, desktop=False, autostart=False, browser_open_requested=False)
     try:
-        Manager(args, out).run()
+        manager = Manager(args, out)
+        if args.action == 'install':
+            # 只记录取消请求，避免中途打断文件原子替换、助手登记或恢复旧版本。
+            def cancel(signum, frame):
+                manager.cancelled = True
+            for signum in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+                signal.signal(signum, cancel)
+        manager.run()
     except Exception as exc:
         out.update(ok=False, error=str(exc))
-        print('未能完成操作。' + str(exc), file=sys.stderr, flush=True)
-    print('BOSS_INSTALL_SUMMARY=' + json.dumps(out, ensure_ascii=False, separators=(',', ':')), flush=True)
+        report('未能完成操作。' + str(exc), file=sys.stderr)
+    report('BOSS_INSTALL_SUMMARY=' + json.dumps(out, ensure_ascii=False, separators=(',', ':')))
     return 0 if out['ok'] else 1
 
 

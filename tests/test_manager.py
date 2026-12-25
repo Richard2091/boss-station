@@ -8,6 +8,7 @@ import os
 import plistlib
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -65,7 +66,8 @@ def uninstall(home):
         files = {p.relative_to(self.source).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                  for p in self.source.rglob('*') if p.is_file() and p.name != 'manifest.json'}
         version = (ROOT / 'core/__init__.py').read_text('utf8').split('__version__ = "')[1].split('"')[0]
-        manifest = {'schema': 1, 'build': 'sdk-test', 'version': version, 'files': files}
+        manifest = {'schema': 1, 'build': (self.source / 'build.txt').read_text('utf8').strip(),
+                    'version': version, 'files': files}
         (self.source / 'manifest.json').write_text(json.dumps(manifest), encoding='utf8')
 
     def stop(self):
@@ -85,6 +87,82 @@ def uninstall(home):
         result = json.loads(line.split('=', 1)[1])
         self.assertEqual(result['ok'], ok)
         return result
+
+    def interrupt_install(self, signum, *, stage='正在配置工作助手', port=48209):
+        # 在独立子进程中精确等待安装阶段，避免以固定延时猜测进度。
+        cmd = [sys.executable, '-I', '-B', str(self.manager), 'install', '--test-python', sys.executable,
+               '--yes', '--no-autostart', '--no-browser', '--port', str(port)]
+        with subprocess.Popen(cmd, env=self.env, cwd=self.home, encoding='utf8',
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
+            for line in child.stdout:
+                if stage in line:
+                    if signum is None:
+                        child.stdout.close()
+                    else:
+                        child.send_signal(signum)
+                    break
+            else:
+                self.fail(child.stderr.read())
+            code = child.wait(timeout=50)
+            errors = child.stderr.read()
+        self.assertNotIn('Traceback', errors)
+        if signum is None:
+            self.assertEqual(code, 0, errors)
+        elif signum == signal.SIGKILL:
+            self.assertEqual(code, -signal.SIGKILL)
+        else:
+            self.assertEqual(code, 1, errors)
+            self.assertIn('安装已中断', errors)
+
+    def test_terminal_closed_and_output_disconnected(self):
+        self.use_bundled_integration()
+        self.interrupt_install(signal.SIGHUP)
+        self.assertFalse((self.app / '工作台').exists())
+        self.assertFalse((self.app / '.install-pending.json').exists())
+        self.assertFalse((self.wb / 'skills/boss-station').exists())
+        self.interrupt_install(None)
+        self.assertTrue(json.loads((self.app / 'data/logs/install-summary.json').read_bytes())['ok'])
+        self.assertEqual(self.run_manager('doctor')['port'], 48209)
+        self.run_manager('uninstall')
+
+    def test_retry_after_forced_exit_and_protect_edited_files(self):
+        self.use_bundled_integration()
+        self.interrupt_install(signal.SIGKILL)
+        pending = self.app / '.install-pending.json'
+        self.assertTrue(pending.exists())
+        cli = self.app / '工作台'
+        original = cli.read_bytes()
+        webpage = self.source / 'web/index.html'
+        page = webpage.read_bytes()
+        webpage.write_bytes(b'corrupted')
+        self.assertIn('校验未通过', self.run_manager('install', '--no-start', ok=False)['error'])
+        self.assertEqual(cli.read_bytes(), original)
+        self.assertTrue(pending.exists())
+        webpage.write_bytes(page)
+        cli.write_bytes(b'customer')
+        self.assertIn('中断后修改', self.run_manager('install', '--no-start', ok=False)['error'])
+        self.assertEqual(cli.read_bytes(), b'customer')
+        self.assertTrue(pending.exists())
+        cli.rename(self.home / '客户自存的入口')
+        desktop = self.home / 'Desktop/打开老板工作台.command'
+        desktop.write_bytes(b'customer')
+        first = self.run_manager('install', '--port', '48209')
+        self.assertTrue(first['expert'])
+        self.assertEqual(len(first['skills']), 9)
+        self.assertFalse(pending.exists())
+        self.assertEqual(desktop.read_bytes(), b'customer')
+        old = (self.app / 'current').resolve()
+        (self.source / 'build.txt').write_text('next-test\n', encoding='utf8')
+        self.make_manifest()
+        self.interrupt_install(signal.SIGKILL, stage='正在启动看板')
+        self.assertNotEqual((self.app / 'current').resolve(), old)
+        self.assertTrue(pending.exists())
+        result = self.run_manager('install', '--port', '48209')
+        self.assertEqual(result['build'], 'next-test')
+        self.assertEqual(self.run_manager('doctor')['port'], 48209)
+        self.assertEqual(desktop.read_bytes(), b'customer')
+        self.assertFalse(pending.exists())
+        self.run_manager('uninstall')
 
     def test_managed_files(self):
         cli = self.app / '工作台'
