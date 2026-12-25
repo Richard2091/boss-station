@@ -69,6 +69,13 @@ def save(data: dict[str, Any]) -> None:
         store._write_atomic(store._path("intel.json"), data)
 
 
+def _save_change(data: dict[str, Any], action: str, detail: str) -> None:
+    # 持有业务操作的同一把锁，操作记录损坏时不先改写情报库。
+    state = store.load_state()
+    save(data)
+    store.append_audit(action, detail, state=state)
+
+
 def _norm(s: str) -> str:
     return re.sub(r"[\s\W_]+", "", (s or "").lower())
 
@@ -131,7 +138,7 @@ def add_items(raws: list[dict[str, Any]]) -> dict[str, Any]:
             seen_url.add(it["url"])
         added.append(it)
     if added:
-        save(data)
+        _save_change(data, "录入情报", f"新增 {len(added)} 条")
     return {"ok": True, "added": len(added), "items": added, "duplicates": dup,
             "note": "已记入本机情报库（大屏「情报雷达」会显示）" if added else "都是近几天已记过的，没有新增"}
 
@@ -169,17 +176,23 @@ def add_quote(*, name: str, value: float, unit: str, source: str, asof: str,
     q = data["quotes"].setdefault(name, {"unit": unit or "", "history": []})
     if q.get("unit") and q["unit"] != unit:
         raise SystemExit("与已有行情单位不一致，请换算后再记录")
-    q["unit"] = unit
     hist = q["history"]
+    existing = next((h for h in hist if h["date"] == day), None)
+    if not existing and len(hist) >= MAX_POINTS and day < hist[-MAX_POINTS]["date"]:
+        raise SystemExit(f"此日期超出最近 {MAX_POINTS} 条行情的保留范围，未写入")
     prev = next((h for h in reversed(hist) if h["date"] < day), None)
     if change_pct is None and prev and prev.get("value"):
         change_pct = round((float(value) - prev["value"]) / prev["value"] * 100, 2)
     point = {"date": day, "value": float(value), "change_pct": change_pct, "source": source.strip()[:80],
-             "url": (url or "").strip()[:500], "recorded_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+             "url": (url or "").strip()[:500]}
+    if existing and q.get("unit") == unit and all(existing.get(k) == v for k, v in point.items()):
+        return {"ok": True, "unchanged": True, "name": name, "unit": unit, "point": existing, "points": len(hist)}
+    q["unit"] = unit
+    point["recorded_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     hist[:] = [h for h in hist if h["date"] != day] + [point]
     hist.sort(key=lambda h: h["date"])
-    save(data)
-    return {"ok": True, "name": name, "unit": q["unit"], "point": point, "points": len(hist)}
+    _save_change(data, "更新行情" if existing else "新增行情", "1 条")
+    return {"ok": True, "name": name, "unit": q["unit"], "point": point, "points": len(q["history"])}
 
 
 def list_items(kind: str | None = None, days: int = 3, limit: int = 30, sector: str | None = None) -> list[dict[str, Any]]:
@@ -219,8 +232,7 @@ def set_topics(kind: str, add: list[str], remove: list[str]) -> dict[str, Any]:
         if a and a not in cur:
             cur.append(a)
     if cur != before:
-        save(data)
-        store.append_audit("调整情报关注清单", f"{KIND_CN[kind]}：{'、'.join(cur)[:80]}")
+        _save_change(data, "调整情报关注清单", f"{KIND_CN[kind]}现有 {len(cur)} 项")
     return {"ok": True, "kind": kind, "topics": cur}
 
 

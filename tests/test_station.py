@@ -159,6 +159,109 @@ class Workbench(unittest.TestCase):
         self.assertIn("会议纪要", self.run_cli("ask", "--question", "项目代号")["sources"])
         self.run_cli("knowledge", "add", "--title", "空白", "--text", "", ok=False)
 
+    def test_record_knowledge_empty_id(self):
+        self.run_cli("init-templates")
+        doc = self.run_cli("knowledge", "add", "--title", "授权资料", "--text", "虚构保密正文", "--source", "会议")
+        self.assertGreater(self.run_cli("knowledge", "list")["count"], 1)
+        self.assertEqual(self.run_cli("knowledge", "list", "--id", doc["id"])["count"], 1)
+        self.assertEqual(self.run_cli("knowledge", "list", "--id", "k-9999")["documents"], [])
+        for value in ("", "  "):
+            with self.subTest(value=value):
+                error = self.run_cli("knowledge", "list", "--id", value, ok=False)
+                self.assertNotIn("虚构保密正文", str(error))
+                self.assertNotIn("documents", error)
+
+    def test_record_knowledge_changes_only(self):
+        self.run_cli("init-templates")
+        add = ("knowledge", "add", "--title", "敏感样本标题", "--text", "敏感样本正文",
+               "--category", "敏感样本分类", "--source", "敏感样本来源")
+        self.assertTrue(self.run_cli(*add, "--preview")["preview"])
+        self.assertEqual(self.run_cli("audit")["audit"], [])
+        ident = self.run_cli(*add)["id"]
+        self.assertTrue(self.run_cli(*add)["duplicate"])
+        update = ("knowledge", "update", "--id", ident, "--text", "敏感样本修订")
+        self.assertTrue(self.run_cli(*update, "--preview")["preview"])
+        self.run_cli(*update, "--apply")
+        path = self.data / "knowledge.json"
+        saved = path.read_bytes()
+        self.assertTrue(self.run_cli(*update, "--apply")["unchanged"])
+        remove = ("knowledge", "remove", "--id", ident)
+        self.assertTrue(self.run_cli(*remove)["preview"])
+        self.assertTrue(self.run_cli(*remove, "--preview", "--apply")["preview"])
+        self.assertEqual(path.read_bytes(), saved)
+        self.run_cli(*remove, "--apply")
+        self.run_cli(*remove, "--apply", ok=False)
+        audit = self.run_cli("audit")["audit"]
+        self.assertEqual([(e["action"], e["detail"]) for e in reversed(audit)],
+                         [(action, ident) for action in ("新增公司资料", "更新公司资料", "移除公司资料")])
+        self.assertNotIn("敏感样本", str(audit))
+
+    def test_record_intel_and_topics(self):
+        batch = self.root / "敏感样本.json"
+        rows = [{"title": "敏感样本" + name, "source": "敏感样本来源", "summary": "敏感样本摘要",
+                 "why": "敏感样本影响", "url": "https://example.invalid/敏感样本" + name} for name in ("甲", "乙", "甲")]
+        batch.write_text(json.dumps(rows), encoding="utf-8")
+        command = ("intel", "add", "--file", str(batch), "--kind", "news")
+        self.assertEqual(self.run_cli(*command)["added"], 2)
+        self.assertEqual(self.run_cli(*command)["added"], 0)
+        self.run_cli("intel", "add", "--kind", "news", "--title", "敏感样本未核实", ok=False)
+        for _ in range(2):
+            self.run_cli("intel", "topics", "--add", "敏感样本关注")
+        audit = self.run_cli("audit")["audit"]
+        self.assertEqual([e["action"] for e in reversed(audit)], ["录入情报", "调整情报关注清单"])
+        self.assertIn("2 条", audit[1]["detail"])
+        self.assertNotIn("敏感样本", str(audit))
+
+    def test_record_quote_changes_only(self):
+        args = ("intel", "quote", "--name", "敏感样本名称", "--source", "敏感样本机构", "--unit", "敏感样本单位",
+                "--asof", "2026-01-01", "--url", "https://example.invalid/敏感样本")
+        self.run_cli(*args, "--value", "123456.78")
+        self.run_cli(*args, "--value", "876543.21")
+        path = self.data / "intel.json"
+        saved = path.read_bytes()
+        self.assertTrue(self.run_cli(*args, "--value", "876543.210")["unchanged"])
+        self.assertEqual(path.read_bytes(), saved)
+        audit = self.run_cli("audit")["audit"]
+        self.assertEqual([e["action"] for e in reversed(audit)], ["新增行情", "更新行情"])
+        for private in ("敏感样本", "123456.78", "876543.21"):
+            self.assertNotIn(private, str(audit))
+
+    def test_record_quote_retention_boundary(self):
+        self.data.mkdir()
+        start = dt.date(2025, 1, 1)
+        history = [{"date": (start + dt.timedelta(days=i)).isoformat(), "value": 10} for i in range(180)]
+        path = self.data / "intel.json"
+        path.write_text(json.dumps({"quotes": {"样本": {"unit": "元", "history": history}}}), encoding="utf-8")
+        args = ("intel", "quote", "--name", "样本", "--unit", "元", "--source", "公开资料", "--value", "11")
+        self.run_cli(*args, "--asof", "2024-12-31", ok=False)
+        self.assertEqual(self.run_cli("audit")["audit"], [])
+        result = self.run_cli(*args, "--asof", "2026-01-01")
+        self.assertEqual(result["points"], 180)
+        self.assertTrue(self.run_cli(*args, "--asof", "2026-01-01")["unchanged"])
+        self.assertEqual(len(self.run_cli("audit")["audit"]), 1)
+
+    def test_record_knowledge_custom_id(self):
+        self.data.mkdir()
+        ident = "敏感样本旧文件名"
+        path = self.data / "knowledge.json"
+        path.write_text(json.dumps({"documents": [{"id": ident, "title": "旧资料"}]}), encoding="utf-8")
+        self.run_cli("knowledge", "remove", "--id", ident, "--apply")
+        audit = self.run_cli("audit")["audit"]
+        self.assertEqual(audit[0]["detail"], "1 份")
+        self.assertNotIn(ident, str(audit))
+
+    def test_record_corrupt_audit_blocks_writes(self):
+        self.run_cli("init-templates")
+        (self.data / "state.json").write_text('{"audit": 0}', encoding="utf-8")
+        original = {f: f.read_bytes() for f in self.data.glob("*.json")}
+        for args in [("knowledge", "add", "--title", "甲", "--text", "内容", "--source", "样本"),
+                     ("intel", "add", "--kind", "news", "--title", "乙", "--source", "样本"),
+                     ("intel", "quote", "--name", "丙", "--value", "5", "--unit", "元", "--asof", "2026-01-01", "--source", "样本"),
+                     ("intel", "topics", "--add", "丁")]:
+            with self.subTest(args=args):
+                self.run_cli(*args, ok=False)
+                self.assertEqual(original, {f: f.read_bytes() for f in self.data.glob("*.json")})
+
     def test_report(self):
         path = self.root / "模拟报表.csv"
         rows = "指标,数值,单位,期间,口径,来源\n回款,0,万元,2026-11,到账,测试报表\n回款,80,万元,2026-12,到账,测试报表\n"

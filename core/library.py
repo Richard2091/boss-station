@@ -84,8 +84,18 @@ def find_documents(query: str = "", category: str = "") -> list[dict[str, Any]]:
             and (not q or any(q in str(d.get(k, "")).casefold() for k in ("title", "content", "category", "source")))]
 
 
+def _save_knowledge(kb: dict[str, Any], action: str, ident: str) -> None:
+    # 先确认操作记录可读。旧资料的自定义编号可能是文件名或标题，不写入日志。
+    state = store.load_state()
+    detail = ident if re.fullmatch(r"k-(?:[0-9]+-)*[0-9]+", ident) else "1 份"
+    store.save_knowledge(kb)
+    store.append_audit(action, detail, state=state)
+
+
 @store.transaction()
 def knowledge(a: Any) -> dict[str, Any]:
+    if a.id is not None and not a.id.strip():
+        raise ValueError("资料编号不能为空")
     if a.action == "list":
         docs = find_documents(a.query, a.category)
         if a.id:
@@ -98,10 +108,10 @@ def knowledge(a: Any) -> dict[str, Any]:
         if not current or current.get("builtin"):
             raise ValueError("请指定一份可编辑的公司资料编号，内置指南受保护")
         if a.action == "remove":
-            if not a.apply:
+            if a.preview or not a.apply:
                 return {"ok": True, "preview": True, "title": current.get("title"), "id": a.id}
             docs.remove(current)
-            store.save_knowledge(kb)
+            _save_knowledge(kb, "移除公司资料", a.id)
             return {"ok": True, "removed": a.id}
     elif a.id:
         raise ValueError("新增资料无需编号，修订请使用更新操作")
@@ -120,13 +130,15 @@ def knowledge(a: Any) -> dict[str, Any]:
             return {"ok": True, "duplicate": True, "id": doc["id"]}
     if a.preview or (a.action == "update" and not a.apply):
         return {"ok": True, "preview": True, "document": entry}
+    if current and all(current.get(k) == v for k, v in entry.items()):
+        return {"ok": True, "unchanged": True, "id": current["id"], "title": current["title"], "source": current["source"]}
     if not current:
         seq = max(int(kb.get("last_id", 0)) + 1, int(store.next_id(docs, "k").split("-")[-1]))
         kb["last_id"] = seq
         current = {"id": f"k-{seq:04d}", "created_at": _now()}
         docs.append(current)
     current.update(entry, updated_at=_now())
-    store.save_knowledge(kb)
+    _save_knowledge(kb, "新增公司资料" if a.action == "add" else "更新公司资料", current["id"])
     return {"ok": True, "id": current["id"], "title": current["title"], "source": current["source"]}
 
 
