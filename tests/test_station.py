@@ -20,7 +20,7 @@ class Workbench(unittest.TestCase):
         self.data = self.root / "独立的数据"
         self.env = {**os.environ, "BOSS_STATION_DATA": str(self.data), "PYTHONUTF8": "1",
                     "WORKBUDDY_CONFIG_DIR": str(self.root / "工作助手")}
-        shutil.copytree(ROOT / "core", self.root / "core", ignore=shutil.ignore_patterns("wx", "__pycache__"))
+        shutil.copytree(ROOT / "core", self.root / "core", ignore=shutil.ignore_patterns("wx", "__pycache__", "config.py", "main.py", "legacy*.py", "triage.py"))
 
     def run_cli(self, *args, ok=True):
         p = subprocess.run([sys.executable, "-I", "core/cli.py", *args], cwd=self.root, env=self.env,

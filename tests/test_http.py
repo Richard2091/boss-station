@@ -18,7 +18,7 @@ class LocalServer(unittest.TestCase):
     def test_bare_install(self):
         with tempfile.TemporaryDirectory(prefix="验收 目录 ") as folder:
             base = Path(folder)
-            shutil.copytree(ROOT / "core", base / "core", ignore=shutil.ignore_patterns("wx", "__pycache__", "config.py", "main.py"))
+            shutil.copytree(ROOT / "core", base / "core", ignore=shutil.ignore_patterns("wx", "__pycache__", "config.py", "main.py", "legacy*.py", "triage.py"))
             shutil.copytree(ROOT / "web", base / "web")
             env = dict(os.environ, BOSS_STATION_DATA=str(base / "data"), WORKBUDDY_CONFIG_DIR=str(base / "workbuddy"))
             control = base / "data/logs/service.json"
@@ -51,6 +51,13 @@ class LocalServer(unittest.TestCase):
                     self.assertTrue(call(route))
                 self.assertGreaterEqual(call("/api/overview")["knowledge"]["builtin"], 7)
                 self.assertTrue(call("/api/knowledge")["documents"][0]["content"])
+                self.assertEqual(call("/api/agenda?date=2026-11-30")["date"], "2026-11-30")
+                call("/api/agenda?date=2026-02-30", status=400)
+                self.assertEqual(len(call("/api/knowledge?offset=1&limit=2")["documents"]), 2)
+                call("/api/knowledge?offset=abc", status=400)
+                self.assertEqual(call("/api/drafts?status=all")["drafts"], [])
+                self.assertNotIn("wechat", call("/api/overview"))
+                call("/api/wechat/status", status=404)
                 call("/api/overview", "POST", 405)
                 call("/data/state.json", status=404)
                 call("/api/overview", headers={"Host": "invalid.example"}, status=403)

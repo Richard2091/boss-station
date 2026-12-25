@@ -1,16 +1,4 @@
-"""老板工作台 · 简化核心（纯本地文件，无云、无 ORM、无 Node）。
-
-模块：
-  store   读写 data/*.json（跨进程加锁、原子写）
-  config  轻量配置 shim（给 wx/ 迁移模块用，不含任何密钥）
-  wx      微信只读监听（从原 backend/app/wechat_realtime 原样搬来）
-  api     只读本地 HTTP 接口（标准库 http.server）
-  agenda  本机日程与待办（data/agenda.json）
-  intel   本机情报库：新闻简报、行业情报、行情序列（data/intel.json）
-  chamber 商会事务周汇总（只读）
-  cli     技能调用的命令行（草稿闸门 / 微信查询 / 问答 / 晨报 / 日程待办 / 迁移）
-  main    常驻入口（启动监听 + HTTP，写 pid/日志）
-"""
+"""老板工作台。客户版仅使用标准库与本机文件。"""
 from __future__ import annotations
 
 import os
@@ -23,6 +11,11 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("BOSS_STATION_DATA") or ROOT / "data").expanduser().resolve()
 LOCAL_ONLY = os.environ.get("BOSS_STATION_LOCAL") == "1" or not (ROOT / "core" / "wx" / "__init__.py").is_file()
 WEB = ROOT / "web"
+if LOCAL_ONLY and (WEB / "desktop" / "index.html").is_file():
+    WEB = WEB / "desktop"
+BUNDLE = ROOT / "packaging" / "macos"
+if not LOCAL_ONLY or not (BUNDLE / "workbuddy/experts/chairman-office/.codebuddy-plugin/plugin.json").is_file():
+    BUNDLE = ROOT
 
 
 def ensure_data() -> None:

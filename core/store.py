@@ -84,18 +84,15 @@ CONFIG_DEFAULT: dict[str, Any] = {
             "sources": [],
         },
     },
-    "wechat": {
-        "db_storage": "",
-        "key_ref": "",
-        "key_provider": "",
-        "interval": 0.3,
-        "hooks_file": "wechat_hooks.json",
-    },
     "updated_at": "",
 }
 
-if LOCAL_ONLY:
-    CONFIG_DEFAULT.pop("wechat", None)
+if not LOCAL_ONLY:
+    from .legacy_defaults import EXTRA_CONFIG
+    CONFIG_DEFAULT.update(EXTRA_CONFIG)
+else:
+    for _key in ("messages", "proactive", "proactive_policy", "funnel"):
+        STATE_DEFAULT.pop(_key, None)
 
 KNOWLEDGE_DEFAULT: dict[str, Any] = {"schema": 1, "documents": []}
 

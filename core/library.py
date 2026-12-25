@@ -12,7 +12,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from . import DATA, store
+from . import DATA, LOCAL_ONLY, store
 
 GUIDES = {
     "start": ("第一次使用工作台", "在工作助手里说“给我今天的晨报”，即可查看本机日程、待办、草稿和已记录的经营数据。看板上的快捷指令可复制到对话中。"),
@@ -31,10 +31,13 @@ def _now() -> str:
 
 @store.transaction()
 def initialize() -> dict[str, Any]:
-    from . import agenda, intel, triage
+    from . import agenda, intel
     defaults = {"state.json": store.STATE_DEFAULT, "config.json": store.CONFIG_DEFAULT,
                 "knowledge.json": store.KNOWLEDGE_DEFAULT, "agenda.json": agenda.AGENDA_DEFAULT,
-                "intel.json": intel.INTEL_DEFAULT, "stats.json": triage.LIFETIME_DEFAULT}
+                "intel.json": intel.INTEL_DEFAULT}
+    if not LOCAL_ONLY:
+        from . import triage
+        defaults["stats.json"] = triage.LIFETIME_DEFAULT
     loaded = {name: store._read(DATA / name, default) for name, default in defaults.items()}
     (DATA / "logs").mkdir(mode=0o700, exist_ok=True)
     kb = loaded["knowledge.json"]

@@ -1,51 +1,9 @@
-"""技能调用命令行（老板工作台简化版 · 纯本地、只读微信 + 本地草稿闸门）。
-
-用法（在项目根目录）：
-  python core/cli.py draft create --text "..." --target "..." [--source ...]
-  python core/cli.py draft list [--status pending]
-  python core/cli.py draft confirm <draft_id>
-  python core/cli.py draft reject <draft_id>
-  python core/cli.py audit [--limit 20]
-  python core/cli.py wx status
-  python core/cli.py wx chats [--limit 30] [--keyword 词]
-  python core/cli.py wx history --chat 会话 [--limit 30] [--before TS] [--after TS]
-  python core/cli.py wx search --query 关键词 [--chat 会话] [--days 7] [--limit 50]
-  python core/cli.py wx new [--after SEQ] [--wait 20]
-  python core/cli.py wx hooks [--action list] [--hook-id ...] [--body '{...}']
-  python core/cli.py metrics
-  python core/cli.py ask --question "..."
-  python core/cli.py knowledge [--query 词] [--category 类]
-  python core/cli.py brief [--kind morning|evening|weekly|monthly]
-  python core/cli.py proactive [--status open]
-  python core/cli.py schedule list [--date 今天|明天|YYYY-MM-DD] [--days 7] [--all]
-  python core/cli.py schedule add --date 明天 --time 09:00 --title "..." [--end 10:00] [--place ..] [--people ..] [--note ..] [--source ..]
-  python core/cli.py schedule update <id> [--date ..] [--time ..] [--end ..] [--title ..] [--place ..] [--people ..] [--note ..]
-  python core/cli.py schedule done|cancel|restore <id>
-  python core/cli.py todo list [--status open|done|all]
-  python core/cli.py todo add --title "..." [--due YYYY-MM-DD] [--priority high] [--source ..]
-  python core/cli.py todo done|drop|reopen <id>
-  python core/cli.py intel topics [--kind news|industry] [--add 主题] [--remove 主题]
-  python core/cli.py intel add --kind news|industry --sector indonesia --title "..." --source 媒体 [--url ..] [--published YYYY-MM-DD] [--summary ..] [--why 对集团的影响] [--impact high|mid|low]
-  python core/cli.py intel add --file items.json [--kind news]
-  python core/cli.py intel quote --name "LME 镍" --value 15230 --unit "USD/吨" --source LME --asof YYYY-MM-DD [--change-pct -1.2]
-  python core/cli.py intel list [--kind news|industry] [--days 3] [--limit 30]
-  python core/cli.py intel quotes
-  python core/cli.py chamber weekly [--days 7]
-  python core/cli.py chamber keywords [--set "商会,侨团,..."] [--reset]
-  python core/cli.py migrate --db path/to/old.db [--tenant chairman]
-  python core/cli.py init-templates
-
-所有输出为 JSON（单行或多行 indent）。对外内容只会进草稿队列；
-confirm/reject 仅在命令行显式调用（由 WorkBuddy 技能在董事长明确表态后调用）。
-"""
+"""工作助手命令接口。每次调用输出一份 JSON，只在明确要求时写入本机数据。"""
 from __future__ import annotations
 
 import argparse
 import json
-import os
-import sqlite3
 import sys
-import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -55,7 +13,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     __package__ = "core"
 
-from . import DATA, ROOT, LOCAL_ONLY, ensure_data
+from . import LOCAL_ONLY
 from . import store
 
 
@@ -71,106 +29,6 @@ def out(obj: Any) -> None:
     print(json.dumps(obj, ensure_ascii=False, indent=2, default=str, allow_nan=False))
     if isinstance(obj, dict) and obj.get("ok") is False:
         raise SystemExit(1)
-
-
-# ---------------------------------------------------------------- 微信
-def _reader(auto_start: bool = True):
-    """返回一个已 start 的 WeChatLiveReader 与临时镜像目录（调用方负责清理）。"""
-    from .config import settings
-    from .wx.live_reader import WeChatLiveReader
-    from .wx.key_store import load_secret
-
-    db = settings.wechat_db_storage
-    if not db:
-        raise RuntimeError("微信读取未配置：先在 data/config.json 的 wechat.db_storage 填目录")
-    raw_key = settings.wechat_db_key
-    key = load_secret(raw_key) if raw_key else None
-    mirror = Path(tempfile.mkdtemp(prefix="boss_wx_cli_"))
-    try:
-        reader = WeChatLiveReader(db, key, mirror)
-        reader.start()
-    except Exception:
-        import shutil
-        shutil.rmtree(mirror, ignore_errors=True)
-        raise
-    return reader, mirror
-
-
-def _cleanup(mirror: Path) -> None:
-    import shutil
-    shutil.rmtree(mirror, ignore_errors=True)
-
-
-def cmd_wx(a: argparse.Namespace) -> None:
-    mode = a.mode or "status"
-    if mode == "status":
-        from .wx.monitor import WECHAT_MONITOR
-        st = WECHAT_MONITOR.status()
-        out({"running": bool(st.get("running")), **st})
-        return
-
-    if mode == "new":
-        # 等监听进程发布的新事件（秒级），走内存事件总线
-        from .wx.events import EVENT_BUS
-        items = EVENT_BUS.wait(int(a.after or 0), max(0.0, float(a.wait or 20)))
-        out({
-            "events": [{"seq": e["seq"], "kind": e["kind"], "data": e.get("data", {})} for e in items],
-            "after": items[-1]["seq"] if items else int(a.after or 0),
-            "latest_seq": EVENT_BUS.seq,
-        })
-        return
-
-    reader, mirror = _reader()
-    try:
-        if mode == "chats":
-            out({"chats": reader.list_chats(limit=a.limit or 30, keyword=a.keyword)})
-        elif mode == "history":
-            if not a.chat:
-                raise SystemExit("history 需要 --chat")
-            out(reader.get_messages(a.chat, limit=a.limit or 30, before=a.before, after=a.after))
-        elif mode == "search":
-            if not a.query:
-                raise SystemExit("search 需要 --query")
-            out({"keyword": a.query, "days": a.days or 7,
-                 "hits": reader.search(a.query, chat=a.chat, days=a.days or 7, limit=a.limit or 50)})
-        else:
-            raise SystemExit(f"未知模式：{mode}")
-    finally:
-        _cleanup(mirror)
-
-
-def cmd_wx_hooks(a: argparse.Namespace) -> None:
-    from .config import settings
-    from .wx.hooks import HookEngine
-    eng = HookEngine(settings.wechat_hooks_file)
-    action = a.action or "list"
-    if action == "list":
-        out({**eng.public_view(), "config_file": settings.wechat_hooks_file})
-    elif action == "test":
-        msg = {
-            "id": "test", "chat_id": a.chat_id or "test@chatroom",
-            "chat_name": a.chat_name or "测试群", "is_group": bool(a.is_group or True),
-            "sender_id": "tester", "sender_name": a.sender_name or "测试联系人",
-            "is_self": False, "type": "text", "text": a.text or "", "mentions_me": False, "time": 0,
-        }
-        hits = eng.matching(msg)
-        out({"matched": [{"id": h["id"], "name": h["name"],
-                          "actions": [x["type"] for x in h["actions"]]} for h in hits]})
-    elif action in ("upsert", "delete"):
-        if not a.hook_id:
-            raise SystemExit(f"{action} 需要 --hook-id")
-        # 草稿闸门：hook 的 draft 动作只写入待确认队列，绝不发送
-        if action == "upsert":
-            if not a.body:
-                raise SystemExit("upsert 需要 --body JSON")
-            eng.register("draft", lambda act, msg, hook: store.append_audit(
-                "微信规则触发草稿", f"{hook.get('name','')} · {act.get('target','')}"))
-            out(eng.upsert_from_api({**json.loads(a.body), "id": a.hook_id}))
-        else:
-            ok = eng.delete_from_api(a.hook_id)
-            out({"ok": ok, "message": f"已删除 hook {a.hook_id}" if ok else "hook 不存在"})
-    else:
-        raise SystemExit(f"未知 action：{action}")
 
 
 # ---------------------------------------------------------------- 草稿闸门
@@ -350,26 +208,6 @@ def cmd_proactive(a: argparse.Namespace) -> None:
     out({"proactive": list(reversed(items))})
 
 
-@store.transaction()
-def cmd_policy(a: argparse.Namespace) -> None:
-    state = store.load_state()
-    policy = state.setdefault("proactive_policy", {})
-    changed = False
-    for key in ("mode", "cooldown_minutes", "quiet_hours"):
-        val = getattr(a, key, None)
-        if val is not None:
-            policy[key] = int(val) if key == "cooldown_minutes" else val
-            changed = True
-    for key in ("whitelist", "blacklist_keywords", "focus_keywords"):
-        val = getattr(a, key, None)
-        if val is not None:
-            policy[key] = [x.strip() for x in str(val).split(",") if x.strip()]
-            changed = True
-    if changed:
-        store.append_audit("调整主动过滤策略", f"mode={policy.get('mode')}", state=state)
-    out({"proactive_policy": policy})
-
-
 # ---------------------------------------------------------------- 日程与待办
 def cmd_schedule(a: argparse.Namespace) -> None:
     from . import agenda
@@ -380,7 +218,7 @@ def cmd_schedule(a: argparse.Namespace) -> None:
         items = agenda.schedule_between(start, days, include_closed=bool(a.all))
         out({"from": start.isoformat(), "days": days, "count": len(items), "schedule": items,
              "conflicts": agenda.conflicts(items),
-             "note": "" if items else "本机日程里这段时间没有安排；已连接日历的话再查日历。"})
+             "note": "" if items else "这段时间还没有记录日程。"})
         return
     if act == "add":
         out(agenda.add_schedule(date=a.date, time_=a.time, title=a.title or "", end=a.end, place=a.place or "",
@@ -452,7 +290,7 @@ def cmd_intel(a: argparse.Namespace) -> None:
         return
     items = intel.list_items(kind=a.kind, days=a.days or 3, limit=a.limit or 30, sector=a.sector)
     out({"count": len(items), "items": items,
-         "note": "" if items else "这段时间本机情报库是空的：定时情报还没跑，或者联网检索没有可靠来源。"})
+         "note": "" if items else "这段时间没有已记录的情报。请按需整理有出处的资料。"})
 
 
 def cmd_chamber(a: argparse.Namespace) -> None:
@@ -470,10 +308,8 @@ def cmd_chamber(a: argparse.Namespace) -> None:
         out({**chamber.local_part(), "note": "只汇总已记录的日程、待办与待确认草稿。"})
         return
 
-    def factory():
-        reader, mirror = _reader()
-        return reader, (lambda: _cleanup(mirror))
-    out(chamber.weekly(factory, days=a.days or 7))
+    from .legacy_cli import chamber_summary
+    out(chamber_summary(a.days or 7))
 
 
 def _intel_brief() -> dict[str, Any]:
@@ -516,7 +352,7 @@ def _agenda_brief(kind: str) -> dict[str, Any]:
         "todos_open": snap["todos_open"],
         "todos_overdue": snap["todos_overdue"],
         "todos": [todo(x) for x in snap["todos"][:8]],
-        "source_note": "本机日程（core/cli.py schedule）；已连接日历的话再合并日历，重复的只写一次。",
+        "source_note": "仅包含工作台中记录的本机日程。",
     }
 
 
@@ -530,7 +366,7 @@ def _snapshot_brief(kind: str = "morning") -> dict[str, Any]:
     data_ready = not _metrics_empty(metrics)
     return {
         "kind": kind,
-        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S %A"),
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "data_ready": data_ready,
         "data_note": "" if data_ready else "暂无经营记录。请先核对报表并经授权导入。",
         "today_focus": [
@@ -541,145 +377,12 @@ def _snapshot_brief(kind: str = "morning") -> dict[str, Any]:
         "kpi_snapshot": [{key: k.get(key, "") for key in ("label", "value", "change", "source", "period", "basis")} for k in kpis],
         "agenda": _agenda_brief(kind),
         "intel": _intel_brief(),
-        "note": "只读：不创建、不确认、不驳回任何草稿；三级机密不写入。",
+        "note": "仅读取本机已有记录，未确认或发送任何草稿。",
     }
 
 
 def cmd_brief(a: argparse.Namespace) -> None:
     out(_snapshot_brief(a.kind or "morning"))
-
-
-# ---------------------------------------------------------------- 迁移
-@store.transaction()
-def cmd_migrate(a: argparse.Namespace) -> None:
-    """从旧 SQLite 迁移指标/草稿/审计/知识/主动事项到 data/*.json。"""
-    db = a.db or str(ROOT / "backend" / "boss_workbench.db")
-    if not Path(db).is_file():
-        raise SystemExit(f"找不到旧数据库：{db}")
-    tenant = a.tenant or "chairman"
-    conn = sqlite3.connect(db)
-    conn.row_factory = sqlite3.Row
-
-    def rows(table: str) -> list[dict[str, Any]]:
-        try:
-            return [dict(r) for r in conn.execute(f"SELECT * FROM {table}")]
-        except Exception:
-            return []
-
-    tenant_row = next((t for t in rows("tenants") if t.get("slug") == tenant), None)
-    tid = tenant_row["id"] if tenant_row else 1
-    cfg = {}
-    if tenant_row and tenant_row.get("config_json"):
-        try:
-            cfg = json.loads(tenant_row["config_json"])
-        except Exception:
-            cfg = {}
-
-    state = store.STATE_DEFAULT.copy()
-    metrics = {"kpis": [], "trend": {}, "regions": []}
-    # 简化版是单用户：合并所有租户的业务数据，按 label/key 去重，避免 3 条待确认草稿等数据丢失。
-    def iso(v: Any) -> str:
-        return str(v or "")
-
-    seen_kpi: set[str] = set()
-    seen_region: set[str] = set()
-    for m in sorted(rows("metrics"), key=lambda r: (r.get("tenant_id") != tid, r.get("id", 0))):
-        try:
-            val = json.loads(m.get("value_json") or "{}")
-        except Exception:
-            val = {}
-        label = m.get("label") or ""
-        if m.get("category") == "kpi" and label not in seen_kpi:
-            seen_kpi.add(label)
-            metrics["kpis"].append({"label": label, **val})
-        elif m.get("category") == "trend":
-            metrics["trend"].setdefault(m.get("key") or label, val)
-        elif m.get("category") == "region" and label not in seen_region:
-            seen_region.add(label)
-            metrics["regions"].append({"name": label, **val})
-    state["metrics"] = metrics
-
-    # 草稿/审计/消息/主动事项：全租户合并，用 租户-主键 组成唯一 id，原样保留状态
-    for d in rows("drafts"):
-        state["drafts"].append({
-            "id": f"d-{d.get('tenant_id')}-{int(d['id']):04d}", "text": d.get("text", ""),
-            "target": d.get("target", ""), "source": d.get("source") or "",
-            "message_id": d.get("message_id") or "", "status": d.get("status", "pending"),
-            "created_at": iso(d.get("created_at")), "decided_at": iso(d.get("decided_at")),
-        })
-    for x in rows("audit_logs"):
-        state["audit"].append({
-            "id": f"a-{x.get('tenant_id')}-{int(x['id']):04d}", "action": x.get("action", ""),
-            "detail": x.get("detail") or "", "actor": x.get("actor_name") or "董事长",
-            "created_at": iso(x.get("created_at")),
-        })
-    for x in rows("messages"):
-        state["messages"].append({
-            "id": f"m-{x.get('tenant_id')}-{int(x['id']):04d}", "sender": x.get("sender", ""),
-            "channel": x.get("channel", ""), "content": x.get("content", ""),
-            "replied": bool(x.get("replied")), "created_at": iso(x.get("created_at")),
-        })
-    for x in rows("proactive_items"):
-        state["proactive"].append({
-            "id": f"p-{x.get('tenant_id')}-{int(x['id']):04d}", "conversation": x.get("conversation", ""),
-            "sender": x.get("sender", ""), "content": x.get("content", ""),
-            "priority": x.get("priority", "normal"), "category": x.get("category", ""),
-            "reason": x.get("reason", ""), "judgment": x.get("judgment", ""),
-            "suggested_reply": x.get("suggested_reply", ""), "status": x.get("status", "open"),
-            "created_at": iso(x.get("created_at")),
-        })
-    # 策略优先用 chairman，其次任一
-    policy_row = next((x for x in rows("proactive_policies") if x.get("tenant_id") == tid), None) \
-        or next(iter(rows("proactive_policies")), None)
-    if policy_row:
-        state["proactive_policy"].update({
-            "mode": policy_row.get("mode", "assist"),
-            "whitelist": json.loads(policy_row.get("whitelist_json") or "[]"),
-            "blacklist_keywords": json.loads(policy_row.get("blacklist_keywords_json") or "[]"),
-            "focus_keywords": json.loads(policy_row.get("focus_keywords_json") or "[]"),
-            "cooldown_minutes": policy_row.get("cooldown_minutes", 30),
-            "quiet_hours": policy_row.get("quiet_hours", "22:00-08:00"),
-        })
-    funnel_row = next((x for x in rows("realtime_funnel_stats") if x.get("tenant_id") == tid), None)
-    if funnel_row:
-        state["funnel"] = {
-            "total_seen": funnel_row.get("total_seen", 0), "ignored_count": funnel_row.get("ignored_count", 0),
-            "archived_count": funnel_row.get("archived_count", 0), "proactive_count": funnel_row.get("proactive_count", 0),
-        }
-
-    kb = {"schema": 1, "documents": []}
-    seen_doc: set[tuple[str, str]] = set()
-    for d in sorted(rows("documents"), key=lambda r: (r.get("tenant_id") != tid, r.get("id", 0))):
-        key = (d.get("title", ""), d.get("category", ""))
-        if key in seen_doc:
-            continue
-        seen_doc.add(key)
-        kb["documents"].append({
-            "id": f"k-{int(d['id']):04d}",
-            "title": d.get("title", ""), "category": d.get("category", ""),
-            "content": d.get("content") or "", "meta": d.get("meta") or "",
-            "created_at": iso(d.get("created_at")),
-        })
-
-    newcfg = store.CONFIG_DEFAULT.copy()
-    newcfg["brand"] = cfg.get("brand") or newcfg["brand"]
-    newcfg["assistant"] = cfg.get("assistant") or newcfg["assistant"]
-    conn.close()
-
-    store.save_state(state)
-    store.save_config(newcfg)
-    store.save_knowledge(kb)
-    out({
-        "ok": True, "tenant": tenant,
-        "migrated": {
-            "kpis": len(metrics["kpis"]), "trend_keys": len(metrics["trend"]),
-            "regions": len(metrics["regions"]), "drafts": len(state["drafts"]),
-            "audit": len(state["audit"]), "messages": len(state["messages"]),
-            "proactive": len(state["proactive"]), "documents": len(kb["documents"]),
-        },
-        "files": [str(p) for p in store.data_files().values()],
-        "note": "只迁移非密钥业务数据；微信密钥仍在原 DPAPI/钥匙串位置，未改动。",
-    })
 
 
 def cmd_init_templates(_a: argparse.Namespace) -> None:
@@ -688,7 +391,7 @@ def cmd_init_templates(_a: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="core/cli.py", description="老板工作台简化版技能接口")
+    p = argparse.ArgumentParser(prog="core/cli.py", description="老板工作台技能接口")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     d = sub.add_parser("draft", help="对外内容起草→确认→审计闸门")
@@ -699,22 +402,6 @@ def build_parser() -> argparse.ArgumentParser:
     d.set_defaults(fn=cmd_draft)
 
     au = sub.add_parser("audit"); au.add_argument("--limit", type=int, default=20); au.set_defaults(fn=cmd_audit)
-
-    if not LOCAL_ONLY:
-        w = sub.add_parser("wx", help="微信只读查询")
-        w.add_argument("mode", nargs="?", default="status",
-                       choices=["status", "chats", "history", "search", "new"])
-        w.add_argument("--chat"); w.add_argument("--keyword"); w.add_argument("--query")
-        w.add_argument("--limit", type=int); w.add_argument("--days", type=int)
-        w.add_argument("--before", type=int); w.add_argument("--after", type=int)
-        w.add_argument("--wait", type=float)
-        w.set_defaults(fn=cmd_wx)
-
-        wh = sub.add_parser("wx-hooks", help="微信提醒规则")
-        wh.add_argument("--action", default="list"); wh.add_argument("--hook-id")
-        wh.add_argument("--body"); wh.add_argument("--text"); wh.add_argument("--chat-name")
-        wh.add_argument("--chat-id"); wh.add_argument("--sender-name"); wh.add_argument("--is-group")
-        wh.set_defaults(fn=cmd_wx_hooks)
 
     m = sub.add_parser("metrics", help="查看指标或预览并导入报表")
     m.add_argument("action", choices=["list", "import"], nargs="?", default="list")
@@ -730,10 +417,11 @@ def build_parser() -> argparse.ArgumentParser:
     k.add_argument("--limit", type=int, default=30)
     k.set_defaults(fn=cmd_knowledge)
     b = sub.add_parser("brief"); b.add_argument("--kind", choices=["morning", "evening", "weekly", "monthly"], default="morning"); b.set_defaults(fn=cmd_brief)
-    pr = sub.add_parser("proactive")
-    pr.add_argument("--status", default="open"); pr.add_argument("--handle-id")
-    pr.add_argument("--handle-status", choices=["copied", "handled", "dismissed", "snoozed"])
-    pr.set_defaults(fn=cmd_proactive)
+    if not LOCAL_ONLY:
+        pr = sub.add_parser("proactive")
+        pr.add_argument("--status", default="open"); pr.add_argument("--handle-id")
+        pr.add_argument("--handle-status", choices=["copied", "handled", "dismissed", "snoozed"])
+        pr.set_defaults(fn=cmd_proactive)
 
     sc = sub.add_parser("schedule", help="本机日程（只记董事长自己的安排，不发邀请）")
     sc.add_argument("action", nargs="?", default="list", choices=["list", "add", "update", "done", "cancel", "restore"])
@@ -768,13 +456,6 @@ def build_parser() -> argparse.ArgumentParser:
     ch.add_argument("--days", type=int); ch.add_argument("--set"); ch.add_argument("--reset", action="store_true")
     ch.set_defaults(fn=cmd_chamber)
 
-    if not LOCAL_ONLY:
-        po = sub.add_parser("policy", help="主动过滤策略（谨慎修改）")
-        po.add_argument("--mode", choices=["off", "observe", "assist"])
-        po.add_argument("--cooldown-minutes", type=int); po.add_argument("--quiet-hours")
-        po.add_argument("--whitelist"); po.add_argument("--blacklist-keywords"); po.add_argument("--focus-keywords")
-        po.set_defaults(fn=cmd_policy)
-
     src = sub.add_parser("source", help="登记/查看业务数据源（安装后业务数据为空）")
     src.add_argument("action", choices=["list", "add", "remove"], nargs="?", default="list")
     src.add_argument("--name"); src.add_argument("--kind", default="other")
@@ -782,9 +463,10 @@ def build_parser() -> argparse.ArgumentParser:
     src.add_argument("--source-id", dest="source_id")
     src.set_defaults(fn=cmd_source)
 
-    if not LOCAL_ONLY:
-        mg = sub.add_parser("migrate"); mg.add_argument("--db"); mg.add_argument("--tenant"); mg.set_defaults(fn=cmd_migrate)
     it = sub.add_parser("init-templates"); it.set_defaults(fn=cmd_init_templates)
+    if not LOCAL_ONLY:
+        from .legacy_cli import register
+        register(sub)
     return p
 
 

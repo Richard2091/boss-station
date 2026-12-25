@@ -1,8 +1,4 @@
-"""只读本地 HTTP 接口（标准库 http.server，只监听 127.0.0.1）。
-
-只读大屏取数：总览 / 指标 / 晨报数据 / 日程待办 / 情报 / 专家团队 / 审计 / 主动事项 / 微信状态、实时事件与查询 / 知识库。
-不提供任何写接口：草稿的 create/confirm/reject 只能走 core/cli.py。
-"""
+"""只读本机看板。对外内容、经营资料与日程均由工作助手通过本机命令维护。"""
 from __future__ import annotations
 
 import json
@@ -13,14 +9,13 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from . import ROOT, WEB, LOCAL_ONLY, __version__, store
+from . import BUNDLE, WEB, LOCAL_ONLY, __version__, store
 
 if not LOCAL_ONLY:
-    from .config import settings
+    from . import legacy_api
 
 PORT = 8000
 STARTED_AT = time.time()
-MSG_KINDS = {"message.received", "message.sent", "monitor.started", "monitor.stopped", "monitor.key_invalid"}
 
 
 def _pending(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -53,46 +48,9 @@ def _snapshot() -> dict[str, Any]:
     }
 
 
-def _wechat_summary() -> dict[str, Any]:
-    if LOCAL_ONLY:
-        return {"running": False, "configured": False, "available": False}
-    from .wx.monitor import WECHAT_MONITOR
-
-    st = WECHAT_MONITOR.status()
-    keep = ("running", "mode", "interval_ms", "started_at", "last_poll_at", "messages_total", "messages_self",
-            "last_message_at", "last_lag_ms", "key_invalid", "key_invalid_reason", "event_seq", "hooks",
-            "hooks_fired", "tracked_chats", "contacts", "last_sync_ms")
-    out = {k: st.get(k) for k in keep}
-    out["running"] = bool(st.get("running"))
-    out["configured"] = bool(settings.wechat_db_storage)
-    out["last_error"] = str(st.get("last_error") or "")[:120]
-    return out
-
-
-def _hook_names() -> dict[str, str]:
-    from .wx.monitor import WECHAT_MONITOR
-
-    eng = WECHAT_MONITOR.hooks
-    return {str(h.get("id")): str(h.get("name") or h.get("id")) for h in (eng.hooks if eng else [])}
-
-
-def _hooks_count() -> int:
-    if LOCAL_ONLY:
-        return 0
-    from .wx.monitor import WECHAT_MONITOR
-
-    if WECHAT_MONITOR.hooks:
-        return sum(1 for h in WECHAT_MONITOR.hooks.hooks if h.get("enabled", True))
-    try:
-        data = json.loads(open(settings.wechat_hooks_file, encoding="utf-8-sig").read())
-        return sum(1 for h in data.get("hooks", []) if h.get("enabled", True))
-    except (OSError, ValueError):
-        return 0
-
-
+@store.transaction()
 def _overview() -> dict[str, Any]:
-    """大屏一次取全：所有数字都来自本机文件与监听进程，没有任何演示数据。"""
-    from . import triage
+    """在同一把锁内读取各模块，避免导入过程中同屏数字不一致。"""
     from .cli import _snapshot_brief
 
     state = store.load_state()
@@ -117,17 +75,22 @@ def _overview() -> dict[str, Any]:
         "knowledge": {"count": len(docs), "categories": cats, "builtin": sum(bool(d.get("builtin")) for d in docs),
                       "recent": [{k: d.get(k, "") for k in ("id", "title", "category", "builtin", "source", "updated_at")}
                                  for d in reversed(docs[-8:])]},
-        "wechat": _wechat_summary(),
-        "hooks": _hooks_count(),
-        "funnel": dict(triage.SESSION_FUNNEL),
-        "funnel_total": state.get("funnel", {}),
         "pending_drafts": _pending(state),
         "proactive": _open_proactive(state),
         "audit": list(reversed(state.get("audit", [])))[:30],
         "brief": _snapshot_brief(),
         "agenda": _agenda(),
         "intel": _intel(),
-        "value": _value(state, len(docs)),
+        **(_local_stats(state) if LOCAL_ONLY else legacy_api.overview(state, len(docs))),
+    }
+
+
+def _local_stats(state: dict) -> dict:
+    drafts = state.get("drafts", [])
+    return {
+        "draft_counts": {key: sum(d.get("status") == key for d in drafts)
+                         for key in ("pending", "confirmed", "rejected")},
+        "audit_count": len(state.get("audit", [])),
     }
 
 
@@ -139,68 +102,8 @@ def _intel() -> dict[str, Any]:
         return {"error": f"{type(e).__name__}: {e}"}
 
 
-# 「为您做了什么」的估算口径（分钟/件），大屏上原样展示，老板可以自己判断
-VALUE_RATES = {"seen": 0.05, "proactive": 3, "draft": 8, "schedule": 2, "todo": 2, "intel": 4, "brief": 15}
-
-
-def _value(state: dict[str, Any], knowledge_docs: int) -> dict[str, Any]:
-    """全部是本机真实计数；“约省下多少小时”是按 VALUE_RATES 口径的估算，口径一并返回。"""
-    from . import agenda, intel, triage
-    try:
-        triage.flush_lifetime()
-    except Exception:
-        pass
-    life = dict(triage.lifetime())
-    legacy = state.get("funnel") or {}  # 旧版/迁移来的累计数：两边取大，避免同屏数字不一致
-    for k in ("total_seen", "ignored_count", "archived_count", "proactive_count"):
-        life[k] = max(int(life.get(k, 0) or 0), int(legacy.get(k, 0) or 0))
-    drafts = state.get("drafts", [])
-    audit = state.get("audit", [])
-    try:
-        ag = agenda.load()
-    except Exception:
-        ag = {"schedule": [], "todos": []}
-    try:
-        it = intel.load()
-    except Exception:
-        it = {"items": [], "quotes": {}}
-    counts = {
-        "seen": int(life.get("total_seen", 0)),
-        "filtered": int(life.get("ignored_count", 0)) + int(life.get("archived_count", 0)),
-        "proactive": int(life.get("proactive_count", 0)),
-        "drafts": len(drafts),
-        "drafts_confirmed": sum(1 for d in drafts if d.get("status") == "confirmed"),
-        "drafts_rejected": sum(1 for d in drafts if d.get("status") == "rejected"),
-        "schedule": len(ag.get("schedule", [])),
-        "todos_done": sum(1 for t in ag.get("todos", []) if t.get("status") == "done"),
-        "intel": len(it.get("items", [])),
-        "quotes": len(it.get("quotes", {})),
-        "audit": len(audit),
-        "knowledge": knowledge_docs,
-    }
-    minutes = (counts["seen"] * VALUE_RATES["seen"] + counts["proactive"] * VALUE_RATES["proactive"]
-               + counts["drafts"] * VALUE_RATES["draft"] + counts["schedule"] * VALUE_RATES["schedule"]
-               + counts["todos_done"] * VALUE_RATES["todo"] + counts["intel"] * VALUE_RATES["intel"])
-    since = str(life.get("since") or "")
-    firsts = [x for x in [since] + [str(a.get("created_at", "")) for a in audit[:1]] if x]
-    first = min(firsts) if firsts else ""
-    days = 0
-    if first:
-        try:
-            days = max(1, int((time.time() - time.mktime(time.strptime(first[:10], "%Y-%m-%d"))) // 86400) + 1)
-        except ValueError:
-            days = 0
-    return {
-        "counts": counts, "since": first, "days": days,
-        "minutes_saved_est": round(minutes), "rates": VALUE_RATES,
-        "rates_note": "估算口径：每条已读消息 3 秒、每件筛出要事 3 分钟、每份草稿 8 分钟、每场日程 2 分钟、"
-                      "每件办结待办 2 分钟、每条情报 4 分钟；只按本机真实计数相乘，不含任何演示数据。",
-    }
-
-
-EXPERT_DIR = ROOT / "workbuddy" / "experts" / "chairman-office"
-SKILLS_DIR = ROOT / "workbuddy" / "skills"
-_TEAM_CACHE: dict[str, Any] = {"key": None, "val": None}
+EXPERT_DIR = BUNDLE / "workbuddy" / "experts" / "chairman-office"
+SKILLS_DIR = BUNDLE / "workbuddy" / "skills"
 
 
 def _team() -> dict[str, Any]:
@@ -210,10 +113,6 @@ def _team() -> dict[str, Any]:
     wb = Path(os.environ.get("WORKBUDDY_CONFIG_DIR") or Path.home() / ".workbuddy").expanduser()
     inst = wb / "plugins" / "marketplaces" / "my-experts" / "plugins" / "chairman-office" / ".codebuddy-plugin" / "plugin.json"
     skill_names = sorted(p.name for p in SKILLS_DIR.iterdir() if (p / "SKILL.md").is_file()) if SKILLS_DIR.is_dir() else []
-    key = (str(wb), *skill_names, *(f.stat().st_mtime_ns if f.exists() else 0 for f in
-           [src, inst, *(wb / "skills" / n / "SKILL.md" for n in skill_names)]))
-    if _TEAM_CACHE["key"] == key:
-        return _TEAM_CACHE["val"]
     out: dict[str, Any] = {"members": [], "skills": [], "installed": False}
     try:
         d = json.loads(src.read_text("utf-8"))
@@ -234,7 +133,6 @@ def _team() -> dict[str, Any]:
     except Exception:
         pass
     out["skills"] = [{"name": n, "installed": (wb / "skills" / n / "SKILL.md").is_file()} for n in skill_names]
-    _TEAM_CACHE.update(key=key, val=out)
     return out
 
 
@@ -244,45 +142,6 @@ def _agenda() -> dict[str, Any]:
         return agenda.snapshot()
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
-
-
-def _events(q: dict[str, list[str]]) -> dict[str, Any]:
-    """微信实时事件（长轮询）：after=上次的 seq；首次 after=0 返回最近 30 条。消息正文只给本机浏览器。"""
-    from .wx.events import EVENT_BUS
-
-    g = lambda k, d="0": (q.get(k) or [d])[0]  # noqa: E731
-    after = int(g("after") or 0)
-    wait = max(0.0, min(25.0, float(g("wait") or 0)))
-    limit = 60
-    if after <= 0 or after > EVENT_BUS.seq:
-        items = EVENT_BUS.recent(30, kinds=MSG_KINDS)
-        next_seq = EVENT_BUS.seq
-    else:
-        items = EVENT_BUS.wait(after, wait, kinds=MSG_KINDS, limit=limit)
-        # 一次没取完就只推进到已返回的最后一条，下次接着取，不跳号
-        next_seq = items[-1]["seq"] if len(items) >= limit else EVENT_BUS.seq
-    names = _hook_names()
-    out = []
-    for e in items:
-        d = e.get("data") or {}
-        ev = {"seq": e["seq"], "kind": e["kind"], "at": e["at"]}
-        if e["kind"].startswith("message."):
-            tri = d.get("triage") or {}
-            ev.update({
-                "chat": d.get("chat_name") or d.get("chat_id") or "",
-                "sender": d.get("sender_name") or "",
-                "is_group": bool(d.get("is_group")),
-                "is_self": bool(d.get("is_self")),
-                "text": str(d.get("text") or "")[:160],
-                "verdict": tri.get("verdict") or "",
-                "reason": tri.get("reason") or "",
-                "hooks": [names.get(str(h), str(h)) for h in (d.get("hooks") or [])],
-                "lag_ms": d.get("lag_ms"),
-            })
-        elif e["kind"] == "monitor.key_invalid":
-            ev["reason"] = str(d.get("reason") or "")[:120]
-        out.append(ev)
-    return {"seq": next_seq, "events": out}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -369,7 +228,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/proactive":
                 self._send(200, {"proactive": _open_proactive(store.load_state())})
             elif path == "/api/drafts":
-                self._send(200, {"drafts": _pending(store.load_state())})
+                drafts = store.load_state().get("drafts", [])
+                if q.get("status", [""])[0] == "all":
+                    self._send(200, {"drafts": [
+                        {**{k: d.get(k, "") for k in ("id", "target", "source", "status", "created_at", "decided_at")},
+                         "first_line": str(d.get("text", ""))[:80]} for d in reversed(drafts)]})
+                else:
+                    self._send(200, {"drafts": _pending({"drafts": drafts})})
             elif path == "/api/knowledge":
                 from .library import find_documents
                 docs = find_documents(q.get("q", [""])[0], q.get("category", [""])[0])
@@ -377,25 +242,30 @@ class Handler(BaseHTTPRequestHandler):
                 if ident:
                     docs = [d for d in docs if d.get("id") == ident]
                 keys = ("id", "title", "category", "source", "builtin", "created_at", "updated_at")
-                items = [{k: d.get(k, "") for k in keys} for d in docs[:50]]
-                for item, doc in zip(items, docs):
+                try:
+                    start = max(0, int(q.get("offset", [0])[0]))
+                    size = min(50, max(1, int(q.get("limit", [50])[0])))
+                except (TypeError, ValueError):
+                    self._send(400, {"error": "分页参数格式不正确"})
+                    return
+                page = docs[start:start + size]
+                items = [{k: d.get(k, "") for k in keys} for d in page]
+                for item, doc in zip(items, page):
                     if doc.get("builtin"):
                         item["content"] = doc.get("content", "")
-                self._send(200, {"count": len(docs), "documents": items})
-            elif LOCAL_ONLY and path.startswith("/api/wechat/"):
-                if "wait" in q:  # 旧版页面在用户刷新前仍会长轮询
-                    time.sleep(3)
-                self._send(200, {"events": [], "seq": 0, "available": False, "running": False})
-            elif path == "/api/wechat/status":
-                from .wx.monitor import WECHAT_MONITOR
-                st = WECHAT_MONITOR.status()
-                self._send(200, {**st, "running": bool(st.get("running"))})
-            elif path == "/api/wechat/events":
-                self._send(200, _events(q))
-            elif path in ("/api/wechat/chats", "/api/wechat/messages", "/api/wechat/search"):
-                self._wechat_query(path, q)
+                self._send(200, {"count": len(docs), "documents": items, "offset": start})
             elif path == "/api/agenda":
-                self._send(200, _agenda())
+                from . import agenda
+                if "date" in q:
+                    try:
+                        selected = dt.date.fromisoformat(q["date"][0])
+                        result = agenda.snapshot(selected)
+                    except (ValueError, OverflowError):
+                        self._send(400, {"error": "请选择有效日期"})
+                        return
+                    self._send(200, result)
+                else:
+                    self._send(200, _agenda())
             elif path == "/api/intel":
                 self._send(200, _intel())
             elif path == "/api/team":
@@ -405,6 +275,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/brief":
                 from .cli import _snapshot_brief
                 self._send(200, _snapshot_brief())
+            elif not LOCAL_ONLY and legacy_api.handle(self, path, q):
+                return
             elif path.startswith("/api/"):
                 self._send(404, {"error": "unknown api"})
             else:
@@ -412,22 +284,8 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             self._send(500, {"error": f"{type(e).__name__}: {e}"})
 
-    def _wechat_query(self, path: str, q: dict[str, list[str]]) -> None:
-        from .wx.monitor import WECHAT_MONITOR
-        reader = WECHAT_MONITOR.running and WECHAT_MONITOR.reader
-        if not reader:
-            self._send(409, {"error": "微信实时读取未启动"})
-            return
-        g = lambda k, d=None: (q.get(k) or [d])[0]  # noqa: E731
-        if path.endswith("chats"):
-            self._send(200, {"chats": reader.list_chats(limit=int(g("limit", 30)), keyword=g("keyword"))})
-        elif path.endswith("messages"):
-            self._send(200, reader.get_messages(g("chat", ""), limit=int(g("limit", 30))))
-        else:
-            self._send(200, {"hits": reader.search(g("q", ""), chat=g("chat"), days=int(g("days", 7)), limit=int(g("limit", 50)))})
-
     def do_POST(self) -> None:
-        self._send(405, {"error": "只读接口：写入请用 core/cli.py（草稿闸门）"})
+        self._send(405, {"error": "看板只读，请在工作助手中处理"})
 
     do_PUT = do_POST
     do_DELETE = do_POST
