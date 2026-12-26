@@ -11,6 +11,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.build_macos import WEB
 
@@ -18,6 +19,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class LocalServer(unittest.TestCase):
+    def test_loopback_bind_without_name_resolution(self):
+        with patch.dict(os.environ, BOSS_STATION_LOCAL="1"):
+            from core.desktop import DesktopServer, Handler
+
+        with patch("socket.getfqdn", side_effect=AssertionError("本机服务不应等待主机名解析")):
+            with DesktopServer(("127.0.0.1", 0), Handler) as server:
+                self.assertGreater(server.server_port, 0)
+                self.assertEqual((server.server_name, server.server_port), server.socket.getsockname())
+
     def test_bare_install(self):
         with tempfile.TemporaryDirectory(prefix="验收 目录 ") as folder:
             base = Path(folder)

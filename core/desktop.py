@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from socketserver import TCPServer
 import sys
 import time
 import uuid
@@ -23,6 +24,11 @@ from .library import initialize
 class DesktopServer(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 32
+
+    def server_bind(self) -> None:
+        # 只监听数字回环地址，避免在发布实际端口前等待反向域名解析。
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def get_request(self):
         client, address = super().get_request()
