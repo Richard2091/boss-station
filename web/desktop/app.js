@@ -53,6 +53,9 @@
     team: ['专家团队','team','选择专家，将任务指令交给工作助手。'],
     audit: ['操作记录','history','回溯工作变更，核对本机服务状态。']
   };
+  const sectionKeys=Object.keys(pages);
+  const single=()=>document.documentElement.dataset.layout==='single';
+  const sectionFor=page=>$('workspace').querySelector(`[data-section="${page}"]`);
   const {frame} = window.holograms;
   const {aperture} = window.instruments;
   const commands = {
@@ -94,7 +97,7 @@
   const state = {page:'', ov:null, extra:null, skew:0, team:null, teamTime:0, request:0, refresh:null, offline:false,
     filters: {q:'', cat:'', offset:0, intel:'all', draft:'all', auditPage:0, auditDate:'', auditKind:'all', selected:'', week:'', todo:'all', series:0,
       todoPage:0, weekPage:0, dayPage:0, intelPage:0, draftPage:0, feedPage:0, feedKind:'all'},
-    stopGlobe:null, signature:'', toastTimeout:0, nextUpdate:0, lastDay:''};
+    stopGlobe:null, stopOrbit:null, signature:'', toastTimeout:0, nextUpdate:0, lastDay:''};
   const f = state.filters;
   const today = () => state.ov?.agenda?.date || state.ov?.intel?.today || new Date().toLocaleDateString('sv-SE');
   function shift(day, n) {
@@ -113,9 +116,9 @@
   const use = (key,label='',cls='btn primary') => copy(label||commands[key][0],instruction(key),cls);
   const title = (name, extra='') => `<div class="card-head"><h2>${name}</h2>${extra}</div>`;
   const card = (h,content,cls='') => `<section class="card ${cls}">${h}${content}</section>`;
-  function heading(action='',description='') {
-    const key=state.page;
-    return `<div class="heading"><div class="head-copy">${icon(pages[key][1],22)}<h1>${pages[key][0]}</h1><p>${esc(description||pages[key][2])}</p></div>${action}</div>`;
+  function heading(key,action='',description='') {
+    const number=single()?`<span class="section-number">${pad(sectionKeys.indexOf(key))}</span>`:'';
+    return `<div class="heading"><div class="head-copy">${number}${icon(pages[key][1],22)}<h1>${pages[key][0]}</h1><p>${esc(description||pages[key][2])}</p></div>${action}</div>`;
   }
   const blank = (name, headline, detail='', action='') => `<div class="blank">${aperture(icon(name,28))}<strong>${headline}</strong>${detail?`<p>${detail}</p>`:''}${action}</div>`;
   const tabs = (action,values,active) => `<div class="tabs">${Object.entries(values).map(([k,v])=>act(v,action,'','tab',`data-value="${esc(k)}" aria-pressed="${active===k}"`)).join('')}</div>`;
@@ -194,7 +197,7 @@
     $('choices').innerHTML=(p?`<h3>打开页面</h3>${p}`:'')+(c?`<h3>复制指令给工作助手</h3>${c}`:'') || blank('search','没有匹配项','请换一个关键词。');
   }
   function help() {
-    setDialog('工作台使用指南',`<ol class="instructions"><li><b>查看本机记录</b><p>使用底部导航切换页面，点金色三角返回总览。窄屏时点左上角展开导航。看板每 15 秒自动读取一次，也可点右上角刷新。</p></li>
+    setDialog('工作台使用指南',`<ol class="instructions"><li><b>查看本机记录</b><p>右上角可切换「单屏」和「分页」。单屏可从首页向下浏览全部八个分区。使用底部导航直达各区，点金色三角返回总览。窄屏时点左上角展开导航。看板每 15 秒自动读取一次，也可点右上角刷新。</p></li>
       <li><b>将指令交给工作助手</b><p>点一下指令即可复制。回到 WorkBuddy 桌面端，粘贴到本机对话中发送。涉及附件时，只附上您同意处理的文件。</p></li>
       <li><b>确认后再保存</b><p>导入资料前核对来源与内容，定稿前核对全文。工作台不会替您向外发送。</p></li></ol>
       <div class="notice">${icon('shield')}<span>工作台资料保存在这台电脑。交给工作助手的内容按其账号和服务设置处理。</span></div>
@@ -360,7 +363,7 @@
     const body=card(title(kinds[f.feedKind]+'动态',content('共 '+matches.length+' 条')),
       (a.error?warning('日程'):'')+(data.intel.error?warning('情报'):'')+
       (items||blank('inbox',empty,'将需要跟进的消息交给工作助手，核对来源和摘要后就能在这里查看。',use('feed','复制收录指令','btn small')))+controls,'feed-list');
-    return heading(use('feed','复制收录消息指令'))+`<div class="feed-layout">${channels}${body}</div>`;
+    return heading('feed',use('feed','复制收录消息指令'))+`<div class="feed-layout">${channels}${body}</div>`;
   }
   function weekStrip(start,chosen,counts) {
     return Array.from({length:7},(_,n)=>{
@@ -370,7 +373,7 @@
     }).join('');
   }
   function agenda(o,a) {
-    if (o.agenda.error || !a || a.error) return heading()+warning('日程');
+    if (o.agenda.error || !a || a.error) return heading('agenda')+warning('日程');
     const day=a.date, start=a.week_start;
     const daily=paginate(a.today,'dayPage',10), weekly=paginate(a.week,'weekPage',12);
     const tasks=paginate(a.todos.filter(x=>f.todo==='all'||(f.todo==='overdue'?x.overdue:x.priority==='high')),'todoPage',10);
@@ -386,7 +389,7 @@
     const week=card(title('七天安排概览',content(`待参加 ${a.week_count} 项`)),
       (a.conflicts.length?notice(`有 ${a.conflicts.length} 组安排时间重叠，请与工作助手核对。`,'warn'):'')+
       (weekly.rows.length?`<div class="week-rows">${weekly.rows.map(x=>`<a href="#agenda?date=${x.date}&amp;start=${start}"><time>${dayText(x.date)} 周${weekday(x.date)}</time><b>${esc(x.time||'全天')}</b><span>${esc(x.title)}</span>${clashes.has(x.id)?tag('时间冲突','danger'):''}${icon('right',15)}</a>`).join('')}</div>`+weekly.controls:`<p class="sub">这七天暂无已安排的日程。</p>`),'weekly');
-    return heading(use('add','复制日程指令'))+`<div class="columns">${agendaCard}${todos}</div>`+week;
+    return heading('agenda',use('add','复制日程指令'))+`<div class="columns">${agendaCard}${todos}</div>`+week;
   }
   function chart(values,labels,unit,id) {
     if (!values.length) return '';
@@ -403,7 +406,7 @@
   }
   function metrics(o) {
     const rows=o.metrics.kpis||[];
-    const intro=heading(use('report','复制导入指令'));
+    const intro=heading('metrics',use('report','复制导入指令'));
     if (!rows.length) return intro+card('',blank('graph','准备第一份经营报表','把报表交给工作助手，核对后就能在这里查看每项指标的走势和来源。',use('report','复制报表导入指令')),'large-empty')+
       card(title('报表需要哪些信息'),`<div class="field-grid">${[['指标名称','要跟踪的经营数据'],['统计期间','年、季度、月或日'],['数值与单位','保留原币种和单位'],['统计口径','核对范围与计算方式'],['数据来源','注明原始报表和出处']].map(([h,p],i)=>`<div><em>${pad(i+1)}</em><h3>${h}</h3>${content(p)}</div>`).join('')}</div>`);
     f.series=Math.min(f.series,rows.length-1); const k=rows[f.series];
@@ -423,7 +426,7 @@
     return esc(source);
   }
   function intel(o,i) {
-    const intro=heading(use('intel','复制更新指令'));
+    const intro=heading('intel',use('intel','复制更新指令'));
     if (i.error) return intro+warning('情报');
     const matches=i.recent.filter(x=>f.intel==='all'||(f.intel==='high'?x.impact==='high':x.kind===f.intel));
     const {rows,controls}=paginate(matches,'intelPage',10);
@@ -464,7 +467,7 @@
       return `<details class="document" data-doc="${esc(x.id)}"><summary><span class="folder-art">${window.holograms.folder(symbol<0?index:symbol)}</span><strong>${esc(x.title)}</strong></summary>
         <div class="doc-body">${content([x.category,x.source,x.updated_at?.slice(0,10)].filter(Boolean).join(' · '))}${x.builtin?`<p>${esc(x.content)}</p>`:`<p>资料正文可在工作助手对话中查阅。编号 ${esc(x.id)}</p>${copy('复制查阅指令',instruction('knowledge',follow,x.id),'link')}`}</div></details>`;
     }).join('');
-    return heading(use('knowledge','复制收录指令'))+`<div class="library">${category}${card(input,`<div class="section-title"><h2>${esc(f.cat||'全部资料')} ${count(k.count)}</h2>${f.q||f.cat?act('清除筛选','reset','','link'):''}</div>${items?`<div class="folders">${items}</div>`:blank('search','没有找到匹配的资料','换一个关键词，或清除分类筛选后再试。')}${pager('knowledgePage',f.offset,k.count,12)}`,'results')}</div>`;
+    return heading('knowledge',use('knowledge','复制收录指令'))+`<div class="library">${category}${card(input,`<div class="section-title"><h2>${esc(f.cat||'全部资料')} ${count(k.count)}</h2>${f.q||f.cat?act('清除筛选','reset','','link'):''}</div>${items?`<div class="folders">${items}</div>`:blank('search','没有找到匹配的资料','换一个关键词，或清除分类筛选后再试。')}${pager('knowledgePage',f.offset,k.count,12)}`,'results')}</div>`;
   }
   function drafts(o,data) {
     const names={all:'全部',pending:'待确认',confirmed:'已定稿',rejected:'已放弃'};
@@ -485,10 +488,11 @@
     const statuses=Object.fromEntries(Object.entries(names).map(([k,label])=>[k,`${label} ${k==='all'?data.drafts.length:counts[k]}`]));
     const empty=f.draft==='all'?'还没有草稿':`暂无${names[f.draft]}的草稿`;
     const filters=tabs('draftFilter',statuses,f.draft);
-    return heading(use('draft','复制起草指令'))+(list?`<section class="card drafts review" style="--rows:${rows.length}">${filters}${list}${controls}</section>`:
+    return heading('drafts',use('draft','复制起草指令'))+(list?`<section class="card drafts review" style="--rows:${rows.length}">${filters}${list}${controls}</section>`:
       card(filters,blank('draft',empty,'请告诉工作助手写给谁、想表达什么，再来这里核对草稿。',use('draft','复制起草指令','btn')),'drafts'));
   }
   function team(o,t) {
+    if (!t) return heading('team')+warning('团队配置');
     const ready=t.skills.filter(x=>x.installed).length;
     // 肖像图为四列三行，按岗位映射，避免登记顺序改变时出现错配。
     const roster=['chairman-office-team-lead','executive-secretary','investment-analyst','legal-compliance','mining-advisor','strategy-advisor','property-advisor','message-gatekeeper','indonesia-business-advisor','chamber-secretary','trilingual-translator'];
@@ -507,7 +511,7 @@
     }).join('');
     const status=`<section class="team-status">${badge('team')}<h2>${esc(t.team||'董事长办公室')}</h2>
       ${content(`${t.members.length} 位专家`)}${content(`技能核对 ${ready} / ${t.skills.length}`)}${tag(t.installed?'团队配置已核对':'团队配置待核对',t.installed?'success':'gold')}</section>`;
-    return heading(use('diagnose','复制诊断指令'),`点击肖像查看分工，复制任务指令交给工作助手。${t.preview?'当前仅核对独立预览配置。':''}`)+
+    return heading('team',use('diagnose','复制诊断指令'),`点击肖像查看分工，复制任务指令交给工作助手。${t.preview?'当前仅核对独立预览配置。':''}`)+
       `<div class="experts">${people}${status}</div>`+
       card(title('技能配置',content('本机文件与登记校验')),`<div class="skill-list">${t.skills.map(s=>`<div>${icon(s.installed?'check':'info',17)}${skills[s.name]||'工作台技能'}${tag(s.installed?'已配置':'待核对',s.installed?'success':'gold')}</div>`).join('')}</div>`+
         notice('实际启用状态请在工作助手内查看。若新技能暂未出现，可以新建本机对话，或请助手按安装说明直接调用工作台。'));
@@ -580,20 +584,35 @@
     const data=card(title('本机资料',link('使用指南','knowledge?category=使用指南')),
       `<div class="vault-summary">${badge('shield','teal')}<div><strong>${num(o.knowledge.count-o.knowledge.builtin)} 份公司资料</strong>${content(`内置指南 ${o.knowledge.builtin} 篇`)}</div></div>
         <p>重装或正常卸载时保留工作资料。更换电脑前，请先备份工作台的数据目录。</p>`,'vault');
-    return heading(act('使用帮助','help','help','btn'))+`<div class="columns audit-grid"><div class="vstack">${activity}${list}</div><div class="vstack">${serviceCard}${data}</div></div>`;
+    return heading('audit',act('使用帮助','help','help','btn'))+`<div class="columns audit-grid"><div class="vstack">${activity}${list}</div><div class="vstack">${serviceCard}${data}</div></div>`;
   }
   const renderers={home,feed,agenda,metrics,intel,knowledge,drafts,team,audit};
-  function render(keep=false) {
-    const view=$('workspace'), pos=window.scrollY, old=view.querySelector('#query');
+  function stopVisuals() {
+    state.stopOrbit?.(); state.stopOrbit=null;
+    state.stopGlobe?.(); state.stopGlobe=null;
+  }
+  function render(keep=false,part='') {
+    const target=single() && part && sectionFor(part);
+    const view=target || $('workspace'), pos=window.scrollY, old=view.querySelector('#query');
+    const anchor=keep && single() && sectionFor(state.page);
+    const top=anchor && anchor.getBoundingClientRect().top;
     const input=old?{value:old.value,focus:old===document.activeElement,from:old.selectionStart,to:old.selectionEnd}:null;
     const opened=keep?[...view.querySelectorAll('details[open]')].map(x=>x.dataset.doc || x.querySelector('summary')?.textContent):[];
     const focus=document.activeElement;
     const key=keep && view.contains(focus) && focus.dataset.action ? [focus.dataset.action,focus.dataset.value,focus.dataset.prompt] : null;
-    state.stopGlobe?.(); state.stopGlobe=null;
-    view.innerHTML=renderers[state.page](state.ov,state.extra);
+    const body=page=>renderers[page](state.ov,state.extra[page]);
+    if (target) {
+      if (part==='intel') { state.stopGlobe?.(); state.stopGlobe=null; }
+      view.innerHTML=body(part);
+    } else {
+      stopVisuals();
+      view.innerHTML=single()?sectionKeys.map(page=>
+        `<section class="deck-section" data-section="${page}" tabindex="-1" aria-label="${pages[page][0]}">${body(page)}</section>`
+      ).join(''):body(state.page);
+    }
     view.querySelectorAll('.icon-button[data-action="copy"]').forEach(b=>{b.title='复制处理指令'; b.setAttribute('aria-label',b.title);});
-    if ($('orbit')) state.stopGlobe=window.createOrbit($('orbit'));
-    if ($('globe')) state.stopGlobe=window.createGlobe($('globe'));
+    if (view.querySelector('#orbit')) state.stopOrbit=window.createOrbit($('orbit'));
+    if (view.querySelector('#globe')) state.stopGlobe=window.createGlobe($('globe'));
     if (keep) {
       view.querySelectorAll('details').forEach(x=>x.open=opened.includes(x.dataset.doc||x.querySelector('summary')?.textContent));
       if (input && $('query')) {
@@ -601,7 +620,8 @@
         if (input.focus) { $('query').focus({preventScroll:true}); $('query').setSelectionRange(input.from,input.to); }
       }
       if (key) [...view.querySelectorAll('[data-action]')].find(b=>b.dataset.action===key[0] && b.dataset.value===key[1] && b.dataset.prompt===key[2])?.focus({preventScroll:true});
-      window.scrollTo(0,pos);
+      if (anchor) window.scrollBy(0,sectionFor(state.page).getBoundingClientRect().top-top);
+      else window.scrollTo(0,pos);
     }
   }
   async function read(path,signal) {
@@ -613,13 +633,12 @@
     if (!/^\d{4}-\d\d-\d\d$/.test(value)||value<'1900-01-01'||value>'2199-12-24') return fallback;
     try {return shift(value,0)===value?value:fallback;} catch {return fallback;}
   }
-  async function loadPage(o,signal,manual) {
-    const get=path=>read('/api/'+path,signal);
-    switch(state.page) {
+  async function loadPage(page,o,get,signal,manual) {
+    switch(page) {
       case 'home': case 'team': {
-        if (manual || !state.team || Date.now()-state.teamTime>180000 || state.page==='team' && !state.signature) {
+        if (manual || !state.team || Date.now()-state.teamTime>180000 || page==='team' && !state.signature) {
           try {const data=await get('team'); if (!signal.aborted) { state.team=data; state.teamTime=Date.now(); }}
-          catch (err) { if (state.page==='team' || signal.aborted) throw err; }
+          catch (err) { if (signal.aborted || (page==='team' && !single())) throw err; return null; }
         }
         return state.team;
       }
@@ -628,7 +647,7 @@
         if (!d) return null;
         const day=selectedDay(f.selected,d); let start=selectedDay(f.week,d);
         if (day<start || day>shift(start,6)) start=day;
-        return get('agenda?'+new URLSearchParams({date:day,start}));
+        return day===d && start===d ? get('agenda') : get('agenda?'+new URLSearchParams({date:day,start}));
       }
       case 'knowledge': {
         const getDocs=()=>get('knowledge?'+new URLSearchParams({q:f.q,category:f.cat,offset:f.offset,limit:12}));
@@ -673,26 +692,35 @@
     state.lastDay=clock().toISOString().slice(0,10);
     $('refresh').classList.add('spinning'); $('workspace').setAttribute('aria-busy','true');
     try {
-      const overview=read('/api/overview',signal);
-      const [o,extra]=await Promise.all([overview, ['home','team'].includes(state.page)
-        ? loadPage(null,signal,manual) : overview.then(data=>signal.aborted?null:loadPage(data,signal,manual))]);
+      // 信息流与业务区共用同一轮读取，避免单屏重复获取日程、情报和草稿。
+      const requests=new Map();
+      const get=path=>{
+        if (!requests.has(path)) requests.set(path,read('/api/'+path,signal));
+        return requests.get(path);
+      };
+      const keys=single()?sectionKeys:[state.page];
+      const o=await get('overview');
+      if (id!==state.request) return;
+      const extra=Object.fromEntries(await Promise.all(keys.map(async page=>
+        [page,await loadPage(page,o,get,signal,manual)])));
       if (id!==state.request) return;
       state.skew=o.now*1000-Date.now();
       const {now,brief,...stable}=o;
-      const sig=JSON.stringify([state.page,stable,extra]);
+      const sig=JSON.stringify([keys,stable,extra]);
       state.ov=o; state.extra=extra;
       $('pending').hidden=!o.draft_counts.pending; $('pending').textContent=num(o.draft_counts.pending);
       $('brand').textContent=o.brand?.workbench||'老板工作台';
       $('version').textContent='老板工作台 · '+o.version;
       $('updated').textContent='上次读取 '+timeText(clock())+' · 每 15 秒刷新';
-      if (force || enter || sig!==state.signature) { render(!enter && !force && !!state.signature); state.signature=sig; }
+      const initial=!state.signature;
+      if (force || enter || sig!==state.signature) {
+        render(!initial && !force);
+        state.signature=sig;
+      }
       service(true); tick();
-      if (enter) {
-        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('workspace').animate?.([{opacity:.52,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:240,easing:'ease-out'});
-        $('workspace').focus({preventScroll:true});
-        if (state.page==='agenda' && new URLSearchParams(location.hash.split('?')[1]).get('view')==='todo') {
-          document.querySelector('.todos')?.scrollIntoView({block:'nearest'});
-        }
+      if (enter || initial) {
+        if (!single() && !matchMedia('(prefers-reduced-motion: reduce)').matches) $('workspace').animate?.([{opacity:.52,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:240,easing:'ease-out'});
+        focusPage();
       }
       if (focusAfter) focusSection(focusAfter);
       if (manual) toast('已读取本机记录');
@@ -704,7 +732,7 @@
       if (err.name!=='AbortError') console.warn('工作台更新未完成',err);
     } finally {
       clearTimeout(timer);
-      if (id===state.request) {state.nextUpdate=Date.now()+15000; state.refresh=null; $('refresh').classList.remove('spinning'); $('workspace').setAttribute('aria-busy','false');}
+      if (id===state.request) {state.nextUpdate=Date.now()+15000; state.refresh=null; state.locating=false; $('refresh').classList.remove('spinning'); $('workspace').setAttribute('aria-busy','false');}
     }
   }
   function menu(open) {
@@ -716,32 +744,98 @@
     if (open) $('navigation').querySelector('[aria-current]')?.focus();
     if (closing && toggle.offsetWidth) toggle.focus({preventScroll:true});
   }
-  function route() {
+  function markPage(page) {
+    state.page=page;
+    $('location').textContent=pages[page][0]; document.title=pages[page][0]+' · 老板工作台';
+    $('navigation').querySelectorAll('a').forEach(a=>{
+      if (a.dataset.page===page) a.setAttribute('aria-current','page');
+      else a.removeAttribute('aria-current');
+    });
+  }
+  function focusPage() {
+    const section=single()?sectionFor(state.page):$('workspace');
+    if (single() && state.page!=='home') section.scrollIntoView({block:'start'});
+    else window.scrollTo(0,0);
+    section.focus({preventScroll:true});
+    if (state.page==='agenda' && new URLSearchParams(location.hash.split('?')[1]).get('view')==='todo') {
+      section.querySelector('.todos')?.scrollIntoView({block:'nearest'});
+    }
+  }
+  // 滚动只更新当前分区，不向历史记录写入搜索词、资料分类或记录编号。
+  function sectionHash(page) {
+    const args=new URLSearchParams();
+    if (page==='agenda') {
+      if (selectedDay(f.selected,'')) args.set('date',f.selected);
+      if (selectedDay(f.week,'')) args.set('start',f.week);
+    }
+    if (page==='knowledge' && f.cat==='使用指南') args.set('category',f.cat);
+    return '#'+page+(args.toString()?'?'+args:'');
+  }
+  let scrollFrame=0;
+  function trackSection() {
+    scrollFrame=0;
+    if (!single() || !state.signature || state.locating || document.body.classList.contains('nav-open')) return;
+    const line=$('top').getBoundingClientRect().bottom+40;
+    let page='home';
+    for (const section of $('workspace').children) {
+      if (section.getBoundingClientRect().top>line) break;
+      page=section.dataset.section;
+    }
+    if (window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-2) page='audit';
+    if (page && page!==state.page) {
+      markPage(page);
+      history.replaceState(null,'',sectionHash(page));
+    }
+  }
+  function route({layoutChange=false}={}) {
     const [key,query='']=location.hash.slice(1).split('?');
     const page=Object.prototype.hasOwnProperty.call(pages,key)?key:'home';
     const args=new URLSearchParams(query);
     if (key && key!==page) history.replaceState(null,'','#home');
     menu(false); closeDialog();
-    if (page==='agenda') {
-      f.dayPage=0;
-      if (f.week!==(args.get('start')||'')) f.weekPage=0;
+    const continuous=single() && !layoutChange && !!sectionFor(page);
+    let reload=false;
+    if (!layoutChange && page==='agenda') {
+      const date=selectedDay(args.get('date'),''), start=selectedDay(args.get('start'),'');
+      reload=f.selected!==date || f.week!==start;
+      if (f.week!==start) f.weekPage=0;
+      if (reload || !continuous) f.dayPage=0;
+      f.selected=date; f.week=start;
     }
-    f.selected=args.get('date')||''; f.week=args.get('start')||'';
-    if (page==='knowledge') Object.assign(f,{q:'',cat:args.get('category')==='使用指南'?'使用指南':'',offset:0});
-    if (state.page!==page) {
+    if (!layoutChange && page==='knowledge') {
+      const cat=args.get('category')==='使用指南'?'使用指南':'';
+      if (!continuous || cat || f.cat==='使用指南') {
+        reload=!!f.q || f.cat!==cat || !!f.offset;
+        Object.assign(f,{q:'',cat,offset:0});
+      }
+    }
+    if (!single() && state.page!==page) {
       if (page==='feed') Object.assign(f,{feedKind:'all',feedPage:0});
       if (page==='agenda') Object.assign(f,{todo:'all',todoPage:0,weekPage:0});
       if (page==='audit') Object.assign(f,{auditPage:0,auditDate:'',auditKind:'all'});
-      if (page==='drafts') {Object.assign(f,{draft:'all',draftPage:state.draftOffset||0});state.draftOffset=0;}
+      if (page==='drafts') Object.assign(f,{draft:'all',draftPage:state.draftOffset||0});
       if (page==='intel') Object.assign(f,{intel:'all',intelPage:0});
     }
-    state.page=page; state.signature='';
-    $('workspace').dataset.page=page;
-    $('location').textContent=pages[page][0]; document.title=pages[page][0]+' · 老板工作台';
-    document.querySelectorAll('nav a').forEach(a=>{if(a.dataset.page===page) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current');});
-    state.stopGlobe?.(); state.stopGlobe=null;
-    $('workspace').innerHTML='<div class="waiting">正在读取本机资料…</div>'; window.scrollTo(0,0);
-    update({enter:true});
+    if (page==='drafts') state.draftOffset=0;
+    markPage(page);
+    if (continuous && !reload && !state.locating) {
+      focusPage();
+      return;
+    }
+    if (!continuous) {
+      state.signature='';
+      $('workspace').dataset.page=single()?'single':page;
+      stopVisuals();
+      $('workspace').innerHTML='<div class="waiting">正在读取本机资料…</div>';
+      window.scrollTo(0,0);
+    }
+    state.locating=true;
+    update({enter:true,force:reload});
+  }
+  function layoutLabel() {
+    const label=single()?'切换为分页浏览':'切换为单屏浏览';
+    $('layout').title=label;
+    $('layout').setAttribute('aria-label',label);
   }
   function tick() {
     if (document.hidden) return;
@@ -764,18 +858,31 @@
     if (a && a.getAttribute('href')?.startsWith('#')) {
       if (a.dataset.openDraft) {
         f.draftId=a.dataset.openDraft;
-        state.draftOffset=Math.floor(Math.max(0,state.extra.drafts.findIndex(x=>x.id===f.draftId))/10)*10;
+        state.draftOffset=Math.floor(Math.max(0,state.extra.feed.drafts.findIndex(x=>x.id===f.draftId))/10)*10;
+        if (single()) {
+          Object.assign(f,{draft:'all',draftPage:state.draftOffset});
+          render(true,'drafts');
+        }
       }
-      if (a.dataset.series!==undefined) f.series=Number(a.dataset.series);
+      if (a.dataset.series!==undefined) {
+        f.series=Number(a.dataset.series);
+        if (single()) render(true,'metrics');
+      }
       closeDialog(); menu(false);
       if (a.classList.contains('skip')) {e.preventDefault(); $('workspace').focus();return;}
       if (location.hash===a.hash) {e.preventDefault();route();} return;
     }
     const b=e.target.closest('[data-action]');
     if (!b) return;
-    const v=b.dataset.value;
+    const v=b.dataset.value, part=b.closest('[data-section]')?.dataset.section;
     switch(b.dataset.action) {
       case 'menu': menu(!document.body.classList.contains('nav-open')); return;
+      case 'layout': {
+        const root=document.documentElement;
+        root.dataset.layout=single()?'pages':'single';
+        try {localStorage.setItem('boss_workbench_layout',root.dataset.layout);} catch {}
+        layoutLabel(); route({layoutChange:true});return;
+      }
       case 'theme': {
         const root=document.documentElement;
         root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';
@@ -788,26 +895,26 @@
       case 'help': menu(false); help();return;
       case 'copy': clipboard(b.dataset.prompt);return;
       case 'close': closeDialog();return;
-      case 'prev': case 'next': jumpDay(shift(state.extra.week_start,b.dataset.action==='prev'?-7:7));return;
-      case 'today': location.hash='agenda';return;
+      case 'prev': case 'next': jumpDay(shift(state.extra.agenda.week_start,b.dataset.action==='prev'?-7:7));return;
+      case 'today': if (location.hash==='#agenda') route(); else location.hash='agenda';return;
       case 'todoFilter':f.todo=v;f.todoPage=0;break;
       case 'dayPage':case 'weekPage':case 'todoPage':case 'intelPage':case 'draftPage':case 'auditPage': {
         const section={dayPage:'.daily',weekPage:'.weekly',todoPage:'.todos',intelPage:'.stories',draftPage:'.drafts',auditPage:'.timeline'}[b.dataset.action];
         f[b.dataset.action]=Number(v);
-        render(true);
+        render(true,part);
         focusSection(section);
         return;
       }
       case 'series':f.series=Number(v);break;
       case 'feedFilter':f.feedKind=v;f.feedPage=0;break;
-      case 'feedPage':f.feedPage=Number(v);render(true);focusSection('.feed-list');return;
+      case 'feedPage':f.feedPage=Number(v);render(true,part);focusSection('.feed-list');return;
       case 'priority':priorityPanel();return;
       case 'draftSelect':f.draftId=v;break;
       case 'draftFilter':f.draftId='';f.draft=v;f.draftPage=0;break;
       case 'intelFilter':f.intel=v;f.intelPage=0;break;
       case 'auditFilter':f.auditKind=v;f.auditPage=0;break;
       case 'auditDate':f.auditDate=f.auditDate===v?'':v;f.auditPage=0;break;
-      case 'auditReset':Object.assign(f,{auditPage:0,auditKind:'all',auditDate:''});render();focusSection('.timeline');return;
+      case 'auditReset':Object.assign(f,{auditPage:0,auditKind:'all',auditDate:''});render(false,part);focusSection('.timeline');return;
       case 'category': case 'reset': {
         if (b.dataset.action==='reset') f.q='';
         f.cat=v||''; f.offset=0;
@@ -818,7 +925,7 @@
       case 'knowledgePage': f.offset=Number(v);update({force:true,focusAfter:'.results'});return;
       default:return;
     }
-    render(true);
+    render(true,part);
   });
   $('dialog').addEventListener('click',e=>{if (e.target===$('dialog')) closeDialog();});
   document.addEventListener('input',e=>{if (e.target.id==='lookup') palette(e.target.value);});
@@ -836,8 +943,12 @@
     document.documentElement.classList.toggle('inactive',document.hidden);
     if (!document.hidden) {tick();update();}
   });
+  history.scrollRestoration='manual';
   window.addEventListener('hashchange',route);
+  window.addEventListener('scroll',()=>{
+    if (single() && !scrollFrame) scrollFrame=requestAnimationFrame(trackSection);
+  },{passive:true});
   matchMedia('(max-width: 900px)').addEventListener('change',()=>menu(false));
-  navigation(); route(); setInterval(tick,1000);
+  navigation(); layoutLabel(); route(); setInterval(tick,1000);
   window.mountAtmosphere($('atmosphere'));
 })();

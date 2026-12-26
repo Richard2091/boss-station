@@ -154,7 +154,11 @@ class Dashboard:
         expect(self.loc("#navigation a[href][aria-current=page]")).to_have_attribute("data-page", key)
         expect(self.loc("main")).to_have_attribute("aria-busy", "false")
         expect(self.loc("#status")).to_have_text("本机已连接")
-        expect(self.loc("main h1")).to_be_visible()
+        title = self.loc(f'main [data-section="{key}"] h1' if self.loc("html").get_attribute("data-layout") == "single"
+                         else "main h1")
+        expect(title).to_be_visible()
+        if key != "home":
+            expect(title).to_have_text(PAGES[key])
         expect(self.loc("#location")).to_have_text(PAGES[key])
         expect(self.page).to_have_title(PAGES[key] + " · 老板工作台")
 
@@ -192,6 +196,110 @@ class Dashboard:
             check(center["y"] + center["height"] <= min(left["y"], right["y"]),
                   f"{width} 像素宽时应先显示星盘和今日概览")
 
+    def layout_switch(self, *, samples=False, narrow=False):
+        page = self.page
+        original_viewport = page.viewport_size
+        root = self.loc("html")
+        original_theme = root.get_attribute("data-theme")
+        next_theme = "dark" if original_theme == "light" else "light"
+        toggle = self.loc('#layout[data-action="layout"]')
+        sections = self.loc("#workspace .deck-section[data-section]")
+        expect(root).to_have_attribute("data-layout", "pages")
+        toggle.press("Enter")
+        expect(root).to_have_attribute("data-layout", "single")
+        links = self.loc("#navigation a[href]")
+        check(links.evaluate_all("links => links.map(a => a.dataset.page)") == list(PAGES), "单屏导航顺序错误")
+        order = ["home", *(key for key in PAGES if key != "home")]
+        expect(sections).to_have_count(len(order))
+        check(sections.evaluate_all("nodes => nodes.map(n => n.dataset.section)") == order, "单屏分区顺序错误")
+        expect(sections.locator(".section-number")).to_have_text([f"{i:02d}" for i in range(1, len(order))])
+        # 直接滚动时，地址、导航与顶栏要跟随分区，末区也要能够定位。
+        for key in ("metrics", "audit"):
+            self.loc(f'.deck-section[data-section="{key}"]').evaluate("s => s.scrollIntoView({block:'start'})")
+            self.ready(key)
+            expect(page).to_have_url(re.compile(f"#{key}$"))
+        self.navigate("feed")
+        expect(page).to_have_url(re.compile(r"#feed$"))
+        expect(sections).to_have_count(len(order))
+        feed_number = sections.nth(1).locator(".section-number")
+        expect(feed_number).to_be_in_viewport()
+        self.loc("#theme").press("Space")
+        expect(root).to_have_attribute("data-theme", next_theme)
+        page.reload(wait_until="load")
+        self.ready("feed")
+        expect(root).to_have_attribute("data-layout", "single")
+        expect(root).to_have_attribute("data-theme", next_theme)
+        expect(feed_number).to_be_in_viewport()
+        self.loc("#theme").click()
+        expect(root).to_have_attribute("data-theme", original_theme)
+        if narrow:
+            menu = self.loc(".hamburger")
+            for width in (901, 1024, 1151, 1280):
+                page.set_viewport_size({"width": width, "height": 820})
+                self.check_header(width)
+            for width in (320, 390, 820):
+                page.set_viewport_size({"width": width, "height": 820})
+                self.check_header(width)
+                expect(toggle).to_be_in_viewport()
+                expect(menu).to_be_visible()
+                menu.press("Enter")
+                expect(menu).to_have_attribute("aria-expanded", "true")
+                self.loc('#navigation a[data-page="agenda"]').press("Enter")
+                self.ready("agenda")
+                expect(menu).to_have_attribute("aria-expanded", "false")
+                expect(sections.locator(".heading h1").filter(has_text=PAGES["agenda"])).to_be_in_viewport()
+                size = page.evaluate("() => document.documentElement.scrollWidth")
+                check(size <= width + 1, f"单屏在 {width} 像素宽时溢出至 {size} 像素")
+            page.set_viewport_size(original_viewport)
+            self.navigate("feed")
+        if samples:
+            self.single_screen_samples()
+            self.navigate("feed")
+        toggle.press("Enter")
+        expect(root).to_have_attribute("data-layout", "pages")
+        expect(sections).to_have_count(0)
+        self.ready("feed")
+        page.reload(wait_until="load")
+        self.ready("feed")
+        expect(root).to_have_attribute("data-layout", "pages")
+        expect(root).to_have_attribute("data-theme", original_theme)
+        self.navigate("home")
+
+    def check_header(self, width):
+        fits = self.loc("#top").evaluate("""bar => {
+            const box = bar.getBoundingClientRect();
+            const parts = [...bar.querySelectorAll('.hamburger,.identity,.plaque,.utilities')]
+                .map(item => item.getBoundingClientRect()).filter(rect => rect.width);
+            return parts.every((r,i) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1 &&
+                r.left >= 0 && r.right <= innerWidth + 1 && (!i || parts[i-1].right <= r.left + 1));
+        }""")
+        check(fits, f"{width} 像素宽时顶栏内容重叠或越界")
+
+    def single_screen_samples(self):
+        feed = self.loc('.deck-section[data-section="feed"]')
+        items = feed.locator(".feed-item")
+        messages = feed.locator('[data-action="feedFilter"][data-value="messages"]')
+        messages.press("Enter")
+        expect(messages).to_have_attribute("aria-pressed", "true")
+        expect(items).to_have_count(1)
+        expect(items).to_contain_text("验收用来访摘要")
+        feed.locator('[data-action="feedFilter"][data-value="drafts"]').press("Enter")
+        expect(items).to_have_count(3)
+        # 选择不是默认首项的草稿，确保从信息流带入记录编号。
+        items.filter(has_text="验收文稿 1").locator("[data-open-draft]").press("Enter")
+        self.ready("drafts")
+        draft = self.loc('.deck-section[data-section="drafts"]')
+        expect(draft.locator("#draft-preview h2")).to_have_text("验收文稿 1")
+        expect(draft.locator('.draft-choice[data-value="d-0002"]')).to_have_attribute("aria-pressed", "true")
+        tomorrow = str(dt.date.today() + dt.timedelta(days=1))
+        self.page.goto(f"{self.origin}/#agenda?date={tomorrow}", wait_until="load")
+        self.ready("agenda")
+        self.page.reload(wait_until="load")
+        self.ready("agenda")
+        agenda = self.loc('.deck-section[data-section="agenda"]')
+        expect(agenda.locator("#date")).to_have_value(tomorrow)
+        expect(agenda.locator(".event")).to_have_text(re.compile("商会交流会"))
+
     def first_run(self):
         p = self.page
         expect(self.loc(".stat")).to_have_count(4)
@@ -215,6 +323,7 @@ class Dashboard:
         expect(links).to_have_count(len(PAGES))
         check(links.evaluate_all("links => links.map(a => a.dataset.page)") == list(PAGES), "九页导航顺序错误")
         expect(self.loc("#navigation button")).to_have_count(0)
+        self.layout_switch(narrow=True)
         self.loc(".top-search").click()
         expect(self.loc("#lookup")).to_be_visible()
         p.keyboard.press("Escape")
@@ -348,6 +457,7 @@ class Dashboard:
         p = self.page
         self.loc("#refresh").click()
         expect(self.loc(".stat strong")).to_have_text(["2项", "2项", "1份", "2条"])
+        self.layout_switch(samples=True)
         self.loc('[data-action="morning"]').click()
         expect(self.loc("#dialog")).to_contain_text("时间冲突")
         expect(self.loc("#dialog")).to_contain_text("较 2026-02 +50.00%")
@@ -560,6 +670,7 @@ class Dashboard:
                 self.navigate(key)
                 if key == "home":
                     self.cockpit_layout()
+                    self.check_header(width)
                 size = self.page.evaluate("() => document.documentElement.scrollWidth")
                 check(size <= width + 1, f"{PAGES[key]}在 {width} 像素宽时溢出至 {size} 像素")
                 buttons = self.loc('main button, #navigation a, #navigation button, #top button').evaluate_all("""buttons => buttons.map(
@@ -602,6 +713,7 @@ def main():
                         check(health.get("build") == (root / "build.txt").read_text("utf8").strip(), "预览与客户包不同版")
                     check(fetch(args.preview, "/api/team").get("preview"), "只允许连接独立预览")
                     board = Dashboard(browser, args.preview)
+                    board.layout_switch()
                     board.widths((1280,))
                     board.finish()
                     print("预览验收通过", health["build"], flush=True)

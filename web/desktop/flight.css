@@ -51,6 +51,16 @@ body:has(main:not([data-page=home])) #top {background:var(--bay);backdrop-filter
 #top .icon-button:not(.hamburger):hover {background:var(--target);color:var(--ink)}
 #top .status {font-size:13px;margin:0 9px 0 0}
 #top .clock {font:500 clamp(16px,1.32vw,22px) var(--numbers);text-shadow:var(--pulse);color:var(--ink);letter-spacing:.07em}
+#top #layout {
+  flex:none;display:inline-flex;align-items:center;padding:2px;gap:2px;min-height:34px;
+  border:1px solid var(--hud-dim);border-radius:4px;background:var(--hud-glass);color:var(--pilot);font-size:12px;white-space:nowrap;
+}
+#layout span {padding:4px 6px;border-radius:2px}
+html[data-layout=pages] #layout span:last-child,html[data-layout=single] #layout span:first-child {
+  background:var(--target);color:var(--hud-title);
+}
+#top #layout:hover {border-color:var(--hud-edge)}
+#top #layout:focus-visible {outline:2px solid var(--hud-edge);outline-offset:3px}
 .bridge {
   --console-gap:clamp(8px,1.35svh,19px);
   display:grid;grid-template-columns:minmax(215px,22%) minmax(0,1fr) minmax(215px,22%);
@@ -188,10 +198,13 @@ html[data-theme=dark] #workspace :is(.kpi,.draft-choice,.activity-day,.library .
   background:var(--target);border:1px solid var(--hud-edge);color:var(--hud-hot);text-shadow:var(--pulse);box-shadow:inset 0 0 19px var(--hud-halo),0 0 8px var(--hud-halo);border-radius:4px}
 html[data-theme=dark] .day[aria-current=date] :is(b,span),html[data-theme=dark] #workspace :is(.library .category,.activity-day)[aria-pressed=true] :is(.count,b) {color:var(--hud-hot)}
 html[data-theme=dark] .btn.primary:not(:disabled):hover {background:#0d4983;color:white;border-color:var(--hud-hot);box-shadow:var(--pulse)}
-#workspace:not([data-page=home]) {--gap:clamp(10px,1.12vw,20px);--card-pad:clamp(15px,1.3vw,24px);
+#workspace:not([data-page=home],[data-page=single]),#workspace[data-page=single] .deck-section:not([data-section=home]) {
+  --gap:clamp(10px,1.12vw,20px);--card-pad:clamp(15px,1.3vw,24px);
   width:min(89%,1650px);margin:clamp(10px,1.6svh,28px) auto 16px;padding:0 var(--gap) var(--gap);background:var(--bay);
   border:1px solid var(--hud-edge);border-radius:10px;box-shadow:inset 0 0 0 4px var(--hud-glass),inset 0 0 0 5px var(--hud-dim),inset 0 0 30px var(--hud-halo),0 0 28px var(--hud-halo)}
-html[data-theme=dark] #workspace:not([data-page=home]) :is(.card,.team-status) {background:linear-gradient(125deg,#0a31505c,#06163296 65%,#06244487);
+html[data-theme=dark] #workspace:not([data-page=home],[data-page=single]) :is(.card,.team-status),
+html[data-theme=dark] #workspace[data-page=single] .deck-section:not([data-section=home]) :is(.card,.team-status) {
+  background:linear-gradient(125deg,#0a31505c,#06163296 65%,#06244487);
   border:1px solid var(--line-deep);box-shadow:inset 0 0 14px #2790ff0e}
 #workspace .heading,html[data-theme=light] #workspace .heading {
   flex-direction:row;min-height:0;padding:10px 1px;gap:10px;border:0;border-bottom:1px solid var(--line-deep);
@@ -202,6 +215,20 @@ html[data-theme=dark] #workspace:not([data-page=home]) :is(.card,.team-status) {
 #workspace .heading .btn {min-height:36px;padding:6px 15px;border-radius:4px}
 #workspace .card {border-radius:5px}
 #workspace:not([data-page=home]) .card-head h2 {font-size:clamp(15px,1.17vw,19px)}
+/* 固定顶栏，避免键盘聚焦切换按钮时浏览器将整个长页滚回上一分区。 */
+html[data-layout=single] #top {position:fixed;inset:0 0 auto}
+html[data-layout=single] .shell {padding-top:var(--bar)}
+#workspace[data-page=single] {width:100%;max-width:none;padding:0;gap:0;display:grid;grid-template-columns:minmax(0,1fr)}
+#workspace[data-page=single] .deck-section {min-width:0;scroll-margin-top:4px}
+#workspace[data-page=single] .deck-section:not([data-section=home]) {display:grid;gap:var(--gap);align-content:start;grid-template-columns:minmax(0,1fr)}
+#workspace[data-page=single] .deck-section:last-child {min-height:calc(100svh - var(--bar) - var(--floor) - 20px)}
+#workspace[data-page=single] .heading .head-copy {flex-wrap:wrap;min-width:0;gap:6px 10px}
+#workspace[data-page=single] .heading .head-copy h1 {
+  position:static;clip-path:none;width:auto;height:auto;white-space:normal;overflow:visible;margin:0;
+  font-size:clamp(19px,2vw,29px);line-height:1.25;color:var(--hud-title);letter-spacing:.08em;
+}
+#workspace[data-page=single] .heading .head-copy p {flex-basis:100%;max-width:none;margin:0}
+.section-number {flex:none;padding:3px 6px;color:var(--pilot);border:1px solid var(--hud-dim);border-radius:3px;font:500 13px/1.2 var(--numbers)}
 .feed-layout {display:grid;grid-template-columns:minmax(170px,22%) minmax(0,1fr);gap:var(--gap);align-items:start}
 .feed-tabs .tabs {display:grid;grid-template-columns:1fr;gap:7px}
 .feed-tabs .tab {border:1px solid var(--line);text-align:left;border-radius:4px;min-height:39px;padding:8px 15px}
@@ -232,7 +259,7 @@ html[data-theme=dark] #workspace:not([data-page=home]) :is(.card,.team-status) {
   #top .identity .top-search {width:33px;padding:0}
   #top .clock {padding-inline:6px;font-size:14px}
   #top .status {font-size:12px;margin:0 5px 0 0}
-  #workspace:not([data-page=home]) {width:92%}
+  #workspace:not([data-page=home],[data-page=single]),#workspace[data-page=single] .deck-section:not([data-section=home]) {width:92%}
   html .key-bank .quick,.readout-keys>* {font-size:12px;letter-spacing:0;gap:4px}
   .bridge {grid-template-columns:minmax(198px,23%) minmax(0,1fr) minmax(198px,23%);column-gap:10px;padding-inline:2.5vw}
   .counter-face>span {font-size:11.5px}
@@ -262,12 +289,33 @@ html[data-theme=dark] #workspace:not([data-page=home]) :is(.card,.team-status) {
   .feed-tabs .tab {padding:6px 9px;min-height:34px}
   .feed-tuner {position:static}
   .feed-tuner .card-foot,.feed-tuner .card-head {display:none}
-  #workspace:not([data-page=home]) {width:95%;--card-pad:13px}
+  #workspace:not([data-page=home],[data-page=single]),#workspace[data-page=single] .deck-section:not([data-section=home]) {width:95%;--card-pad:13px}
+}
+/* 标题使用剩余空间，避免切换键挤进刷新、时钟或导航区域。 */
+html #top,html[data-theme=light] #top {display:grid;grid-template-columns:1fr minmax(0,36%) 1fr}
+html #top .plaque,html[data-theme=light] #top .plaque {
+  position:relative;inset:auto;transform:none;width:100%;min-width:0;white-space:nowrap;pointer-events:none;
+}
+#top .utilities {justify-self:end;white-space:nowrap}
+#top .clock {flex:none;white-space:nowrap}
+#top #location {max-width:100%;overflow:hidden;text-overflow:ellipsis}
+@media(min-width:901px) and (max-width:1240px) {
+  html #top,html[data-theme=light] #top {grid-template-columns:1fr minmax(0,29%) 1fr}
+}
+@media(min-width:901px) and (max-width:1060px) {
+  #top .clock {display:none}
+}
+@media(max-width:900px) {
+  html #top,html[data-theme=light] #top {grid-template-columns:auto max-content minmax(0,1fr) auto;gap:clamp(3px,.9vw,8px)}
+  #top .identity {margin-right:0}
 }
 @media(max-width:600px) {
   #top .icon-button:not(.hamburger),#top .identity .top-search {min-width:28px;width:31px;height:32px}
   #top .clock,#top .status,#top::after,#top::before {display:none}
-  #top .plaque,html[data-theme=light] #top .plaque {width:43%}
+  #top .hamburger,#top .icon-button:not(.hamburger),#top .identity .top-search {width:29px;min-width:29px}
+  #top #location {font-size:clamp(13px,4.1vw,18px);letter-spacing:0;text-indent:0}
+  html[data-layout=pages] #layout span:last-child,html[data-layout=single] #layout span:first-child {display:none}
+  #layout span {padding-inline:5px}
   .glass-readout time,.hero .glass-readout p {font-size:12px}
   .bridge .hero {order:-2}
   .bridge .hero #greeting {font-size:clamp(23px,6vw,32px);margin:4px 0;letter-spacing:.095em}
@@ -292,3 +340,4 @@ html[data-theme=dark] #workspace:not([data-page=home]) :is(.card,.team-status) {
   .inactive .scope-heading .optic {animation-play-state:paused}
   #navigation a:hover .ic,.quick:hover .ic:first-child {transform:translateY(-1.5px);transition:transform .18s}
 }
+@media print {#workspace[data-page=single] .deck-section:last-child {min-height:0}}

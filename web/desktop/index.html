@@ -1,12 +1,17 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="dark" data-layout="pages">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>老板工作台</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
-  <script>try { if (localStorage.getItem('boss_workbench_theme') === 'light') document.documentElement.dataset.theme = 'light' } catch {}</script>
+  <script>
+    try {
+      if (localStorage.getItem('boss_workbench_theme') === 'light') document.documentElement.dataset.theme = 'light';
+      if (localStorage.getItem('boss_workbench_layout') === 'single') document.documentElement.dataset.layout = 'single';
+    } catch {}
+  </script>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/canopy.css">
   <link rel="stylesheet" href="/cockpit.css">
@@ -46,6 +51,7 @@
       <div class="plaque"><b id="location">今日总览</b></div>
       <div class="utilities">
         <span class="status" id="status" role="status"><i></i>正在连接</span>
+        <button type="button" id="layout" data-action="layout" aria-controls="workspace" aria-label="切换为单屏浏览"><span>单屏</span><span>分页</span></button>
         <button type="button" class="icon-button" id="refresh" title="刷新数据" aria-label="刷新数据" data-action="refresh"><span data-icon="refresh"></span></button>
         <button type="button" class="icon-button" id="theme" aria-label="切换深浅色" data-action="theme"></button>
         <div class="clock" aria-label="本机时间"><span data-icon="clock"></span><time id="clock"></time></div>
