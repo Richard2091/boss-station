@@ -91,7 +91,7 @@
     'boss-morning-brief':'经营简报','chamber-weekly-digest':'商会周报','chamber-trilingual-speech':'三语致辞'};
   const sectors = {indonesia:'印尼',global:'全球',china:'中国',property:'地产',mining:'矿产',policy:'政策',fx:'汇率',chamber:'侨社',other:'其他'};
   const state = {page:'', ov:null, extra:null, skew:0, team:null, teamTime:0, request:0, refresh:null, offline:false,
-    filters: {q:'', cat:'', offset:0, intel:'all', draft:'all', audit:0, selected:'', week:'', todo:'all', series:0,
+    filters: {q:'', cat:'', offset:0, intel:'all', draft:'all', auditPage:0, auditDate:'', auditKind:'all', selected:'', week:'', todo:'all', series:0,
       todoPage:0, weekPage:0, dayPage:0, intelPage:0, draftPage:0},
     stopGlobe:null, signature:'', toastTimeout:0, nextUpdate:0, lastDay:''};
   const f = state.filters;
@@ -245,7 +245,7 @@
       ['今日情报',i.error?null:i.today_count,'条','radar','intel','amber']
     ];
     const stats=`<section class="stats" aria-label="今日概览">${indicators.map(([label,n,unit,ic,page,tint])=>
-      `<a class="stat" href="#${page}${ic==='todo'?'?view=todo':''}">${badge(ic,tint)}<span><span>${label}</span><strong>${n==null?'—':num(n)}<small>${n==null?'暂不可用':unit}</small></strong></span>${icon('jump',16)}</a>`).join('')}</section>`;
+      `<a class="stat" href="#${page}${ic==='todo'?'?view=todo':''}">${badge(ic,tint)}<span><span>${label}</span><strong class="${n>=10000?'large-count':''}">${n==null?'—':num(n)}<small>${n==null?'暂不可用':unit}</small></strong></span>${icon('jump',16)}</a>`).join('')}</section>`;
     const hero=`<section class="hero projection">${field()}<div class="hero-main"><div class="hero-art"><canvas id="globe" aria-hidden="true" title="左右拖动旋转地球"></canvas></div>
       <div class="hero-copy"><div class="dateline">${moduleLabel('home')}<time datetime="${day}">${day.slice(0,4)}年${dayText(day)}　星期${weekday(day)}</time></div>
       <h1 id="greeting">${greeting(clock().getUTCHours())}</h1><p>${esc(summary)}</p>
@@ -364,7 +364,7 @@
       return `<details class="document" data-doc="${esc(x.id)}"><summary>${badge(x.builtin?'book':'file',x.builtin?'blue':'teal')}<div class="expand"><strong>${esc(x.title)}</strong>${content([x.source,x.updated_at?.slice(0,10)].filter(Boolean).join(' · '))}</div>${tag(x.category)}${icon('down',16)}</summary>
         <div class="doc-body">${x.builtin?`<p>${esc(x.content)}</p>`:`<p>资料正文可在工作助手对话中查阅。编号 ${esc(x.id)}</p>${copy('复制查阅指令',instruction('knowledge',follow,x.id),'link')}`}</div></details>`;
     }).join('');
-    return heading(use('knowledge','复制收录指令'))+`<div class="library">${category}${card(input,`<div class="section-title"><h2>${esc(f.cat||'全部资料')} ${count(k.count)}</h2>${f.q||f.cat?act('清除筛选','reset','','link'):''}</div>${items||blank('search','没有找到匹配的资料','换一个关键词，或清除分类筛选后再试。')}${pager('knowledgePage',f.offset,k.count,12)}`)}</div>`;
+    return heading(use('knowledge','复制收录指令'))+`<div class="library">${category}${card(input,`<div class="section-title"><h2>${esc(f.cat||'全部资料')} ${count(k.count)}</h2>${f.q||f.cat?act('清除筛选','reset','','link'):''}</div>${items||blank('search','没有找到匹配的资料','换一个关键词，或清除分类筛选后再试。')}${pager('knowledgePage',f.offset,k.count,12)}`,'results')}</div>`;
   }
   function drafts(o,data) {
     const names={all:'全部',pending:'待确认',confirmed:'已定稿',rejected:'已放弃'};
@@ -386,13 +386,75 @@
       card(title('技能配置',content('本机文件与登记校验')),`<div class="skill-list">${t.skills.map(s=>`<div>${icon(s.installed?'check':'info',17)}${skills[s.name]||'工作台技能'}${tag(s.installed?'已配置':'待核对',s.installed?'success':'gold')}</div>`).join('')}</div>`+
         notice('实际启用状态请在工作助手内查看。若新技能暂未出现，可以新建本机对话，或请助手按安装说明直接调用工作台。'));
   }
+  // 只归类工作台已有的记录。未认识的旧动作保留在「其他」里，避免静默丢失。
+  const auditKinds={all:'全部',agenda:'日程待办',metrics:'经营',knowledge:'资料',intel:'情报',drafts:'草稿',other:'其他'};
+  function auditKind(action) {
+    if (/日程|待办/.test(action)) return 'agenda';
+    if (/报表|数据源|指标/.test(action)) return 'metrics';
+    if (/公司资料|知识库/.test(action)) return 'knowledge';
+    if (/情报|行情/.test(action)) return 'intel';
+    if (/草稿/.test(action)) return 'drafts';
+    return 'other';
+  }
+  function logStamp(item) {
+    const date=String(item.created_at||'');
+    return /^\d{4}-\d\d-\d\d(?: |T|$)/.test(date)?date.slice(0,10):'';
+  }
+  function elapsed() {
+    if (state.offline) return '暂不可用';
+    const seconds=Math.floor((Date.now()+state.skew)/1000-state.ov.started_at);
+    if (!Number.isFinite(seconds)||seconds<0) return '暂不可用';
+    return [Math.floor(seconds/3600),Math.floor(seconds%3600/60),seconds%60].map(pad).join(':');
+  }
+  function updateRuntime() {
+    const time=$('uptime');
+    if (!time) return;
+    const value=elapsed();
+    if(time.textContent!==value) time.textContent=value;
+    const label=state.offline?'连接中断':'已连接';
+    if ($('service-label').textContent!==label) $('service-label').textContent=label;
+  }
   function audit(o,extra) {
-    const rows=extra.audit;
-    if (f.audit>=rows.length) f.audit=0;
-    const list=rows.slice(f.audit,f.audit+20).map(x=>`<article class="log-row"><i></i><div class="expand"><div class="between"><strong>${esc(x.action)}</strong>${content(x.created_at)}</div><p>${esc(x.detail)}</p></div></article>`).join('');
-    const info=[['工作台版本',o.version],['打开地址',location.host],['资料存储','本机用户目录'],['看板权限','只读'],['内置指南',o.knowledge.builtin+' 篇']];
-    return heading(act('使用帮助','help','help','btn'))+`<div class="columns">${card(title('工作变更',content(`已保留 ${rows.length} 条`)),(list||blank('history','暂无操作记录','当工作助手登记日程、导入资料或处理草稿时，变更会显示在这里。'))+pager('auditPage',f.audit,rows.length,20))}
-      <div class="vstack">${card(title('本机服务'),`<dl>${info.map(([key,value])=>`<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${use('diagnose','复制诊断指令','link')}`)}${card(title('资料管理'),`<p>重装和正常卸载都会保留已有资料。换机前请先备份工作台的数据目录。</p>${link('查看使用指南','knowledge?category=使用指南')}`)}</div></div>`;
+    const logs=extra.audit, day=today();
+    const days=Array.from({length:7},(_,i)=>shift(day,i-6));
+    if (!days.includes(f.auditDate)) f.auditDate='';
+    const labels=Object.fromEntries(Object.entries(auditKinds).filter(([key])=>key!=='other'||logs.some(x=>auditKind(x.action)==='other')));
+    if (!Object.prototype.hasOwnProperty.call(labels,f.auditKind)) f.auditKind='all';
+    const scoped=logs.filter(x=>f.auditKind==='all'||auditKind(x.action)===f.auditKind);
+    const byDay=days.map(date=>scoped.filter(x=>logStamp(x)===date).length);
+    const max=Math.max(1,...byDay), weekTotal=byDay.reduce((a,b)=>a+b,0);
+    const rows=f.auditDate?scoped.filter(x=>logStamp(x)===f.auditDate):scoped;
+    const filtered=!!f.auditDate||f.auditKind!=='all';
+    const {rows:shown,controls}=paginate(rows,'auditPage',20);
+    const bars=days.map((date,i)=>{
+      const n=byDay[i],label=date===day?'今天':date.slice(5).replace('-','/');
+      return `<button type="button" class="activity-day${date===day?' current':''}" data-action="auditDate" data-value="${date}" aria-pressed="${f.auditDate===date}" aria-label="${dayText(date)}，${n} 条变更" title="${dayText(date)} · ${n} 条变更">
+        <b>${num(n)}</b><i aria-hidden="true" style="--level:${100*n/max}%"><span></span></i><span>${label}</span></button>`;
+    }).join('');
+    const activity=card(title('近七日变更',content(`${dayText(days[0])} 至 ${dayText(day)}`)) ,`<div class="activity-inner">
+      <div class="activity-total"><strong>${num(weekTotal)}</strong> 条<p>${labels[f.auditKind]} · 本机记录</p></div>
+      <div class="activity-plot" role="group" aria-label="按日期筛选变更，再次选择可取消">${bars}</div></div>`,'activity');
+    let last=null;
+    const timeline=shown.map(x=>{
+      const date=logStamp(x),group=auditKind(x.action);
+      const stamp=date===day?'今天':date===shift(day,-1)?'昨天':'';
+      const groupHead=date===last?'':`<h3 class="log-day">${stamp?`<span>${stamp}</span>`:''}${esc(date||'日期未登记')}</h3>`;
+      last=date;
+      return `${groupHead}<article class="log-row"><time>${esc(date?String(x.created_at).slice(11,19):'—')}</time>
+        <span class="log-pin ${group}">${icon(pages[group]?.[1]||'history',16)}</span><div class="expand"><strong>${esc(x.action)}</strong>${x.detail?`<p>${esc(x.detail)}</p>`:''}</div></article>`;
+    }).join('');
+    const list=card(title('操作时间轴',filtered?act('清除筛选','auditReset','close','link'):content(`已保留 ${num(logs.length)} 条`)),
+      (logs.length?tabs('auditFilter',labels,f.auditKind):'')+
+      (filtered?`<div class="active-filter">${icon('scan',16)}${f.auditDate?dayText(f.auditDate):'所有日期'} · ${labels[f.auditKind]} · ${num(rows.length)} 条</div>`:'')+
+      (timeline||blank('history',filtered?'没有符合条件的记录':'暂无操作记录',filtered?'请选择其他日期或清除筛选。':'记录日程、导入报表或确认草稿后，变更会按时间排列。'))+controls,'timeline');
+    const info=[['工作台版本',o.version],['本机地址',location.host],['访问范围','仅限本机 · 只读']];
+    const serviceCard=card(title('本机服务','<span class="service-tag"><i class="online-dot"></i><span id="service-label">'+(state.offline?'连接中断':'已连接')+'</span></span>'),
+      `<div class="runtime">${aperture(icon('server',28))}<div><span>本次运行时长</span><strong id="uptime">${elapsed()}</strong></div></div>
+        <dl>${info.map(([key,value])=>`<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>${use('diagnose','复制诊断指令','btn small')}`,'service-panel');
+    const data=card(title('本机资料',link('使用指南','knowledge?category=使用指南')),
+      `<div class="vault-summary">${badge('shield','teal')}<div><strong>${num(o.knowledge.count-o.knowledge.builtin)} 份公司资料</strong>${content(`内置指南 ${o.knowledge.builtin} 篇`)}</div></div>
+        <p>重装或正常卸载时保留工作资料。更换电脑前，请先备份工作台的数据目录。</p>`,'vault');
+    return heading(act('使用帮助','help','help','btn'))+`<div class="columns audit-grid"><div class="vstack">${activity}${list}</div><div class="vstack">${serviceCard}${data}</div></div>`;
   }
   const renderers={home,agenda,metrics,intel,knowledge,drafts,team,audit};
   function render(keep=false) {
@@ -458,10 +520,21 @@
     document.documentElement.classList.toggle('offline',!ok);
     $('status').classList.toggle('disconnected',!ok);
     if ($('status').textContent!==(ok?'本机已连接':'更新失败')) $('status').innerHTML=ok?'<i></i>本机已连接':'<i></i>更新失败';
+    updateRuntime();
     $('problem').hidden=ok;
     if (!ok) $('problem').innerHTML=`<span>${state.signature?'更新失败，当前显示上次读取的资料。':'暂时无法读取本机资料。'}请检查工作台是否已打开，或请工作助手运行诊断。</span>${act('重新连接','refresh','refresh','btn small')}`;
   }
-  async function update({manual=false,enter=false,force=false}={}) {
+  // 切换筛选或页码后，焦点随替换后的结果移动，防止键盘用户被送回页首。
+  function focusSection(selector) {
+    const section=$('workspace').querySelector(selector);
+    if (!section || $('dialog').open || document.body.classList.contains('nav-open')) return;
+    const control=section.matches('button, input')?section:section.querySelector('h2,[aria-pressed=true]');
+    if (!control) return;
+    if (control.tagName==='H2') control.tabIndex=-1;
+    section.scrollIntoView({block:control===section?'nearest':'start'});
+    control.focus({preventScroll:true});
+  }
+  async function update({manual=false,enter=false,force=false,focusAfter=''}={}) {
     if (state.refresh && !manual && !enter && !force) return;
     state.refresh?.abort(); const controller=state.refresh=new AbortController();
     const signal=controller.signal, id=++state.request;
@@ -474,7 +547,7 @@
         ? loadPage(null,signal,manual) : overview.then(data=>signal.aborted?null:loadPage(data,signal,manual))]);
       if (id!==state.request) return;
       state.skew=o.now*1000-Date.now();
-      const {now,started_at,brief,...stable}=o;
+      const {now,brief,...stable}=o;
       const sig=JSON.stringify([state.page,stable,extra]);
       state.ov=o; state.extra=extra;
       $('pending').hidden=!o.draft_counts.pending; $('pending').textContent=num(o.draft_counts.pending);
@@ -490,6 +563,7 @@
           document.querySelector('.todos')?.scrollIntoView({block:'nearest'});
         }
       }
+      if (focusAfter) focusSection(focusAfter);
       if (manual) toast('已读取本机记录');
     } catch (err) {
       if (id!==state.request) return;
@@ -503,11 +577,13 @@
     }
   }
   function menu(open) {
+    const closing=!open && document.body.classList.contains('nav-open');
     document.body.classList.toggle('nav-open',open); $('shade').hidden=!open;
     const toggle=document.querySelector('.hamburger');toggle.setAttribute('aria-expanded',String(open));
     $('rail').inert=!open && matchMedia('(max-width: 900px)').matches;
     document.querySelector('.shell').inert=open;
     if (open) $('navigation').querySelector('[aria-current]')?.focus();
+    if (closing && toggle.offsetWidth) toggle.focus({preventScroll:true});
   }
   function route() {
     const [key,query='']=location.hash.slice(1).split('?');
@@ -523,7 +599,7 @@
     if (page==='knowledge') Object.assign(f,{q:'',cat:args.get('category')==='使用指南'?'使用指南':'',offset:0});
     if (state.page!==page) {
       if (page==='agenda') Object.assign(f,{todo:'all',todoPage:0,weekPage:0});
-      if (page==='audit') f.audit=0;
+      if (page==='audit') Object.assign(f,{auditPage:0,auditDate:'',auditKind:'all'});
       if (page==='drafts') Object.assign(f,{draft:'all',draftPage:0});
       if (page==='intel') Object.assign(f,{intel:'all',intelPage:0});
     }
@@ -537,7 +613,7 @@
   }
   function tick() {
     if (document.hidden) return;
-    const d=clock(); $('clock').textContent=timeText(d);
+    const d=clock(); $('clock').textContent=timeText(d); updateRuntime();
     const hello=$('greeting');
     if (hello && hello.textContent!==greeting(d.getUTCHours())) hello.textContent=greeting(d.getUTCHours());
     if (!state.refresh && (state.lastDay!==d.toISOString().slice(0,10) || Date.now()>=state.nextUpdate)) update();
@@ -578,28 +654,27 @@
       case 'prev': case 'next': jumpDay(shift(state.extra.week_start,b.dataset.action==='prev'?-7:7));return;
       case 'today': location.hash='agenda';return;
       case 'todoFilter':f.todo=v;f.todoPage=0;break;
-      case 'dayPage':case 'weekPage':case 'todoPage':case 'intelPage':case 'draftPage': {
-        const section={dayPage:'.daily',weekPage:'.weekly',todoPage:'.todos',intelPage:'.stories',draftPage:'.drafts'}[b.dataset.action];
+      case 'dayPage':case 'weekPage':case 'todoPage':case 'intelPage':case 'draftPage':case 'auditPage': {
+        const section={dayPage:'.daily',weekPage:'.weekly',todoPage:'.todos',intelPage:'.stories',draftPage:'.drafts',auditPage:'.timeline'}[b.dataset.action];
         f[b.dataset.action]=Number(v);
         render(true);
-        const node=document.querySelector(section);
-        node?.scrollIntoView({block:'start'});
-        const h=node?.querySelector('h2')||node?.querySelector('[aria-pressed=true]');
-        if (h) { if (h.tagName==='H2') h.tabIndex=-1; h.focus({preventScroll:true}); }
+        focusSection(section);
         return;
       }
       case 'series':f.series=Number(v);break;
       case 'draftFilter':f.draft=v;f.draftPage=0;break;
       case 'intelFilter':f.intel=v;f.intelPage=0;break;
-      case 'auditPage':f.audit=Number(v);render();window.scrollTo(0,0);return;
+      case 'auditFilter':f.auditKind=v;f.auditPage=0;break;
+      case 'auditDate':f.auditDate=f.auditDate===v?'':v;f.auditPage=0;break;
+      case 'auditReset':Object.assign(f,{auditPage:0,auditKind:'all',auditDate:''});render();focusSection('.timeline');return;
       case 'category': case 'reset': {
         if (b.dataset.action==='reset') f.q='';
         f.cat=v||''; f.offset=0;
         // 仅将公开的指南入口放进地址栏，不把公司分类和搜索词写入浏览历史。
         history.replaceState(null,'',f.cat==='使用指南'?'#knowledge?category=使用指南':'#knowledge');
-        update({force:true});return;
+        update({force:true,focusAfter:b.dataset.action==='reset'?'#query':'.category[aria-pressed=true]'});return;
       }
-      case 'knowledgePage': f.offset=Number(v);update({force:true});window.scrollTo(0,0);return;
+      case 'knowledgePage': f.offset=Number(v);update({force:true,focusAfter:'.results'});return;
       default:return;
     }
     render(true);
@@ -608,7 +683,7 @@
   document.addEventListener('input',e=>{if (e.target.id==='lookup') palette(e.target.value);});
   document.addEventListener('change',e=>{if (e.target.id==='date'&&e.target.value) jumpDay(e.target.value);});
   document.addEventListener('submit',e=>{
-    if (e.target.id==='knowledge-search') {e.preventDefault();f.q=$('query').value.trim();f.offset=0;update({force:true});}
+    if (e.target.id==='knowledge-search') {e.preventDefault();f.q=$('query').value.trim();f.offset=0;update({force:true,focusAfter:'#query'});}
   });
   document.addEventListener('keydown',e=>{
     if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='k') {e.preventDefault();menu(false);showPalette();return;}

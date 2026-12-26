@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -114,6 +115,15 @@ def seed(cli, home):
     result = cli(*args, "--digest", cli(*args)["digest"], "--apply")
     check(result["added"] == 6, "报表未按预期入库")
 
+    # 仅调整临时样本的操作时间。昨天有两个业务的记录，七日前的记录应只出现在时间轴。
+    source = home / "data/state.json"
+    state = json.loads(source.read_bytes())
+    for row, days in zip(state["audit"], (7, 1, 1, 1, 1, 1)):
+        row["created_at"] = str(today - dt.timedelta(days=days)) + row["created_at"][10:]
+    temp = home / "跨日操作样本.json"
+    temp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    temp.replace(source)
+
 
 class Dashboard:
     def __init__(self, browser, port):
@@ -207,6 +217,98 @@ class Dashboard:
         self.loc(".top-search").click()
         self.loc("#lookup").fill("晚间回顾")
         self.copy(self.loc("#choices button"), ENTRY, "brief --kind evening")
+        self.navigate("audit")
+        expect(self.loc(".activity-total strong")).to_have_text("0")
+        expect(self.loc('[data-action="auditDate"] b')).to_have_text(["0"] * 7)
+        expect(self.loc(".log-row")).to_have_count(0)
+        self.navigate("home")
+
+    def audit_checks(self):
+        self.navigate("audit")
+        logs = fetch(self.port, "/api/audit")["audit"]
+        today = dt.date.fromisoformat(fetch(self.port, "/api/overview")["agenda"]["date"])
+        days = [str(today - dt.timedelta(days=i)) for i in range(6, -1, -1)]
+        bars = self.loc('[data-action="auditDate"]')
+        check(bars.evaluate_all("nodes => nodes.map(el => el.dataset.value)") == days, "近七日日期或顺序错误")
+
+        def activity(records):
+            counts = [sum(row["created_at"][:10] == day for row in records) for day in days]
+            expect(self.loc(".activity-total strong")).to_have_text(str(sum(counts)))
+            expect(bars.locator("b")).to_have_text([str(n) for n in counts])
+
+        def timeline(records):
+            expect(self.loc(".log-row")).to_have_count(len(records))
+            if records:
+                expect(self.loc(".log-row strong")).to_have_text([item["action"] for item in records])
+                expect(self.loc(".log-row p")).to_have_text([item["detail"] for item in records if item["detail"]])
+
+        check(len(logs) > 30, "操作记录不足以覆盖完整列表与摘要的差异")
+        activity(logs)
+        timeline(logs[:20])
+        self.loc('[data-action="auditPage"]').last.press("Enter")
+        timeline(logs[20:40])
+        expect(self.loc(".timeline h2")).to_be_focused()
+        expect(self.loc('.timeline [data-action="auditPage"]').first).to_be_enabled()
+
+        # 与写入样本的操作名称核对，避免只验证按钮选中而遗漏错误分组或先翻页后筛选。
+        def filter_logs(kind, *actions):
+            subset = [row for row in logs if row["action"] in actions]
+            check(bool(subset), f"缺少 {kind} 操作样本")
+            tab = self.loc(f'[data-action="auditFilter"][data-value="{kind}"]')
+            tab.press("Enter")
+            expect(tab).to_have_attribute("aria-pressed", "true")
+            activity(subset)
+            timeline(subset[:20])
+            return subset
+
+        filter_logs("metrics", "导入经营报表")
+        filter_logs("knowledge", "新增公司资料")
+        filter_logs("intel", "录入情报", "新增行情", "更新行情")
+        filter_logs("drafts", "生成草稿", "确认草稿", "放弃草稿")
+        agenda = filter_logs("agenda", "记入日程", "记入待办")
+        yesterday = bars.nth(5)
+        yesterday.press("Enter")
+        expect(yesterday).to_have_attribute("aria-pressed", "true")
+        dated = [row for row in logs if row["created_at"][:10] == days[5]]
+        intersection = [row for row in dated if row in agenda]
+        check(0 < len(intersection) < len(dated), "昨天必须有多个业务的记录才能核对交叉筛选")
+        timeline(intersection)
+        activity(agenda)
+        self.loc('[data-action="auditFilter"][data-value="all"]').press("Enter")
+        timeline(dated)
+        yesterday.press("Enter")
+        expect(yesterday).to_have_attribute("aria-pressed", "false")
+        timeline(logs[:20])
+        self.loc('[data-action="auditFilter"][data-value="agenda"]').press("Enter")
+        bars.first.press("Enter")
+        timeline([])
+        self.loc('[data-action="auditReset"]').press("Enter")
+        expect(self.loc(".timeline h2")).to_be_focused()
+        expect(self.loc('[data-action="auditFilter"][data-value="all"]')).to_have_attribute("aria-pressed", "true")
+        expect(self.loc('[data-action="auditDate"][aria-pressed="true"]')).to_have_count(0)
+        activity(logs)
+        timeline(logs[:20])
+
+        clock = re.compile(r"^\d{2,}:[0-5]\d:[0-5]\d$")
+        expect(self.loc("#service-label")).to_have_text("已连接")
+        expect(self.loc("#uptime")).to_have_text(clock)
+        route = "**/api/audit"
+        self.page.route(route, lambda handle: handle.abort())
+        try:
+            self.loc("#refresh").click()
+            expect(self.loc("#problem")).to_be_visible()
+            expect(self.loc("#service-label")).to_have_text("连接中断")
+            expect(self.loc("#uptime")).to_have_text("暂不可用")
+            timeline(logs[:20])
+            self.copy(self.loc('.service-panel [data-action="copy"]'), f'/bin/bash "{APP}/诊断老板工作台.command"')
+        finally:
+            self.page.unroute(route)
+        self.loc('#problem [data-action="refresh"]').click()
+        self.ready("audit")
+        expect(self.loc("#problem")).not_to_be_visible()
+        expect(self.loc("#service-label")).to_have_text("已连接")
+        expect(self.loc("#uptime")).to_have_text(clock)
+        timeline(logs[:20])
 
     def with_samples(self):
         p = self.page
@@ -246,21 +348,28 @@ class Dashboard:
         expect(self.loc(".quote circle")).to_have_count(2)
         self.navigate("knowledge")
         expect(self.loc(".document")).to_have_count(12)
-        self.loc(".pager button").last.click()
+        self.loc('[data-action="knowledgePage"]').last.press("Enter")
         expect(self.loc(".document")).to_have_count(9)
-        self.loc('[data-value="技术资料"]').click()
+        expect(self.loc(".results h2")).to_be_focused()
+        category = self.loc('[data-action="category"][data-value="技术资料"]')
+        category.press("Enter")
         expect(self.loc(".document")).to_have_count(7)
+        expect(category).to_be_focused()
+        expect(category).to_have_attribute("aria-pressed", "true")
         self.loc("#query").fill("项目代号第3号")
         self.loc("#query").press("Enter")
         expect(self.loc(".document")).to_have_count(1)
+        expect(self.loc("#query")).to_be_focused()
         expect(self.loc(".document")).to_contain_text("验收资料 3")
         self.loc(".document summary").click()
         expect(self.loc(".document")).not_to_contain_text("仅供对话查阅")
         check(p.url.endswith("#knowledge"), "内部检索信息进入浏览器历史")
         check("仅供对话查阅" not in str(fetch(self.port, "/api/knowledge")), "公司资料被直接返回给看板")
         self.copy(self.loc('.document [data-action="copy"]'), "knowledge list --id k-0004")
-        self.loc('[data-action="reset"]').click()
+        self.loc('[data-action="reset"]').press("Enter")
         expect(self.loc(".document")).to_have_count(12)
+        expect(self.loc("#query")).to_have_value("")
+        expect(self.loc("#query")).to_be_focused()
         self.navigate("drafts")
         expect(self.loc(".draft-row")).to_have_count(3)
         self.loc('[data-value="confirmed"]').click()
@@ -274,11 +383,7 @@ class Dashboard:
         p.wait_for_function("() => [...document.querySelectorAll('.person img')].every(i=>i.naturalWidth>0)")
         expect(self.loc(".skill-list .tag")).to_have_text(["已配置"] * 9)
         self.copy(self.loc('.person [data-action="copy"]').first, "chairman-office-team-lead.md", ENTRY)
-        self.navigate("audit")
-        expect(self.loc(".log-row")).to_have_count(20)
-        self.loc(".pager button").last.click()
-        expect(self.loc(".pager")).to_contain_text("第 2 页")
-        self.copy(self.loc('main [data-action="copy"]'), '诊断老板工作台.command')
+        self.audit_checks()
         self.navigate("home")
         route = "**/api/overview"
         p.route(route, lambda handle: handle.abort())
@@ -376,6 +481,15 @@ class Dashboard:
     def widths(self, widths):
         for width in widths:
             self.page.set_viewport_size({"width": width, "height": 820})
+            menu = self.loc(".hamburger")
+            if menu.is_visible():
+                menu.press("Enter")
+                self.loc('#rail [data-action="help"]').press("Enter")
+                expect(self.loc("#dialog")).to_be_visible()
+                self.page.keyboard.press("Escape")
+                expect(self.loc("#dialog")).not_to_be_visible()
+                expect(menu).to_have_attribute("aria-expanded", "false")
+                expect(menu).to_be_focused()
             for key in PAGES:
                 self.navigate(key)
                 size = self.page.evaluate("() => document.documentElement.scrollWidth")
