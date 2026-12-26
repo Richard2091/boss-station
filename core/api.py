@@ -246,6 +246,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, _snapshot())
             elif path == "/api/metrics":
                 self._send(200, store.load_state().get("metrics", {}))
+            elif LOCAL_ONLY and path == "/api/feed":
+                from .cli import _feed_items
+                self._send(200, {"items": _feed_items()})
             elif path == "/api/audit":
                 self._send(200, {"audit": list(reversed(store.load_state().get("audit", [])))})
             elif path == "/api/proactive":

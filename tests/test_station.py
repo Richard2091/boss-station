@@ -30,6 +30,34 @@ class Workbench(unittest.TestCase):
             self.assertEqual(p.returncode == 0, ok, (args, p.stdout, p.stderr))
         return json.loads(p.stdout)
 
+    def test_feed_lifecycle(self):
+        self.assertEqual(self.run_cli("feed", "list"), {"items": []})
+        args = ("feed", "add", "--source", "虚构来源", "--title", "接待安排", "--summary")
+        self.run_cli(*args, "  ", ok=False)
+        one = self.run_cli(*args, " 核对会场 ")["item"]
+        two = self.run_cli(*args, "核对行程", "--priority", "high")["item"]
+        self.assertEqual((one["id"], one["priority"], one["summary"]), ("f-0001", "normal", "核对会场"))
+        self.assertEqual(two["priority"], "high")
+        self.assertEqual([r["id"] for r in self.run_cli("feed", "list")["items"]], [two["id"], one["id"]])
+        self.run_cli("feed", "archive", "--id", two["id"])
+        self.run_cli("feed", "archive", "--id", two["id"], ok=False)
+        self.run_cli("feed", "archive", "--id", "f-9999", ok=False)
+        self.assertEqual([r["id"] for r in self.run_cli("feed", "list")["items"]], [one["id"]])
+        audit = self.run_cli("audit")["audit"]
+        self.assertEqual([(r["action"], r["detail"]) for r in audit],
+                         [("归档消息摘要", two["id"]), ("收录消息摘要", two["id"]), ("收录消息摘要", one["id"])])
+        self.assertEqual(self.run_cli(*args, "核对餐饮")["item"]["id"], "f-0003")
+
+    def test_parallel_feed(self):
+        def add(n):
+            return self.run_cli("feed", "add", "--source", "模拟", "--title", "测试", "--summary", str(n))
+
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:
+            ids = {reply["item"]["id"] for reply in pool.map(add, range(8))}
+        self.assertEqual(len(ids), 8)
+        self.assertEqual(ids, {r["id"] for r in self.run_cli("feed", "list")["items"]})
+        self.assertEqual(ids, {r["detail"] for r in self.run_cli("audit")["audit"]})
+
     def test_parallel_drafts(self):
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
             rows = list(pool.map(lambda i: self.run_cli("draft", "create", "--target", "测试", "--text", f"保密样本{i}"), range(24)))

@@ -28,7 +28,8 @@ RUNTIMES = {
 CORE = "__init__ agenda api chamber cli desktop intel library store".split()
 WEB = ("index.html app.js styles.css globe.js instruments.js mark.svg "
        "atmosphere.js holograms.js orbit.js daylight.css daylight.png advisors.png "
-       "canopy.svg canopy.css modules.css cockpit.css").split()
+       "canopy.svg canopy.css modules.css cockpit.css "
+       "bezels.js flight.css night-deck.png day-deck.png").split()
 SKILLS = ("boss-station boss-knowledge boss-draft-confirm boss-intel-brief boss-investment-memo "
           "boss-morning-brief boss-schedule chamber-trilingual-speech chamber-weekly-digest").split()
 MEMBERS = ("chairman-office-team-lead executive-secretary message-gatekeeper property-advisor mining-advisor "

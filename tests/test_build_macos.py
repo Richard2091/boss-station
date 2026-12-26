@@ -53,7 +53,8 @@ class MacBuild(unittest.TestCase):
         core = {"__init__", "agenda", "api", "chamber", "cli", "desktop", "intel", "library", "store"}
         web = {"app.js", "globe.js", "instruments.js", "mark.svg", "index.html", "styles.css",
                "atmosphere.js", "holograms.js", "orbit.js", "daylight.css", "daylight.png", "advisors.png",
-               "canopy.svg", "canopy.css", "modules.css", "cockpit.css"}
+               "canopy.svg", "canopy.css", "modules.css", "cockpit.css",
+               "bezels.js", "flight.css", "night-deck.png", "day-deck.png"}
         expected = {f"core/{name}.py": f"core/{name}.py" for name in core}
         expected.update({f"web/desktop/{name}": f"web/{name}" for name in web})
         for name in ("manager.py", "integration.py", "bootstrap.sh"):

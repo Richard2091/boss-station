@@ -70,6 +70,16 @@ class LocalServer(unittest.TestCase):
                 self.assertEqual(len(call("/api/knowledge?offset=1&limit=2")["documents"]), 2)
                 call("/api/knowledge?offset=abc", status=400)
                 self.assertEqual(call("/api/drafts?status=all")["drafts"], [])
+                self.assertEqual(call("/api/feed"), {"items": []})
+                call("/api/feed", "POST", 405)
+                active = {"id": "f-0001", "source": "模拟", "title": "接待", "summary": "核对会场",
+                          "priority": "normal", "created_at": "2026-01-02 09:00:00"}
+                newer = {**active, "id": "f-0002", "created_at": "2026-01-03 09:00:00"}
+                sample = {"feed": [{**newer, "status": "active", "extra": "不得返回"},
+                                   {**active, "status": "active"},
+                                   {**active, "id": "f-0003", "status": "archived"}]}
+                (base / "data/state.json").write_text(json.dumps(sample), encoding="utf8")
+                self.assertEqual(call("/api/feed"), {"items": [newer, active]})
                 self.assertNotIn("wechat", call("/api/overview"))
                 call("/api/wechat/status", status=404)
                 call("/api/overview", "POST", 405)

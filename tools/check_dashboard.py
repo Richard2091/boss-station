@@ -25,8 +25,8 @@ from playwright.sync_api import expect, sync_playwright
 from accept_macos import check, fetch
 
 PROJECT = Path(__file__).resolve().parents[1]
-PAGES = dict(home="今日总览", agenda="日程待办", metrics="经营分析", intel="情报雷达",
-             knowledge="公司知识库", drafts="草稿决策", team="专家团队", audit="操作记录")
+PAGES = dict(feed="信息流", agenda="日程待办", metrics="经营分析", intel="情报雷达",
+             home="今日总览", knowledge="公司知识库", drafts="草稿决策", team="专家团队", audit="操作记录")
 APP = "$HOME/Library/Application Support/老板工作台"
 ENTRY = f'"{APP}/工作台"'
 CLIPBOARD = """
@@ -101,7 +101,8 @@ def seed(cli, home):
     for value, date in [("200", previous), ("210", str(today))]:
         cli("intel", "quote", "--name", "虚构行情", "--value", value, "--unit", "元", "--source", "测试", "--asof", date)
     for n in range(3):
-        item = cli("draft", "create", "--target", f"验收文稿 {n}", "--text", "会议资料已收到。" * 16 + "末尾私密段落")["draft"]
+        item = cli("draft", "create", "--target", f"验收文稿 {n}", "--text",
+                   f"第{n}组会议资料已收到。" + "会议资料已收到。" * 16 + "末尾私密段落")["draft"]
         if n:
             cli("draft", "confirm" if n == 1 else "reject", item["id"])
     # 即使只记录日程和草稿，也要有足够的操作记录检验翻页。
@@ -114,6 +115,8 @@ def seed(cli, home):
     args = ("metrics", "import", "--file", str(report))
     result = cli(*args, "--digest", cli(*args)["digest"], "--apply")
     check(result["added"] == 6, "报表未按预期入库")
+    cli("feed", "add", "--source", "虚构样本", "--title", "验收用来访摘要",
+        "--summary", "来访团队希望核对接待安排。", "--priority", "high")
 
     # 仅调整临时样本的操作时间。昨天有两个业务的记录，七日前的记录应只出现在时间轴。
     source = home / "data/state.json"
@@ -180,6 +183,11 @@ class Dashboard:
         expect(self.loc(".stat")).to_have_count(4)
         expect(self.loc(".hero")).to_contain_text("从一份晨报开始")
         expect(self.loc(".stat strong")).to_have_text(["0项", "0项", "0份", "0条"])
+        self.loc('.month-grid [aria-current="date"]').click()
+        self.ready("agenda")
+        expect(self.loc("#date")).to_have_value(str(dt.date.today()))
+        p.go_back()
+        self.ready("home")
         expect(self.loc("html")).to_have_attribute("data-theme", "dark")
         for theme in ("light", "dark"):
             self.loc("#theme").click()
@@ -188,9 +196,11 @@ class Dashboard:
             self.ready("home")
             expect(self.loc("html")).to_have_attribute("data-theme", theme)
         expect(self.loc(".hamburger")).not_to_be_visible()
-        expect(self.loc("#navigation a[href]")).to_have_count(len(PAGES))
-        expect(self.loc("#navigation button")).to_have_count(1)
-        self.loc('#navigation button[data-action="palette"]:not([href])').click()
+        links = self.loc("#navigation a[href]")
+        expect(links).to_have_count(len(PAGES))
+        check(links.evaluate_all("links => links.map(a => a.dataset.page)") == list(PAGES), "九页导航顺序错误")
+        expect(self.loc("#navigation button")).to_have_count(0)
+        self.loc(".top-search").click()
         expect(self.loc("#lookup")).to_be_visible()
         p.keyboard.press("Escape")
         expect(self.loc("#dialog")).not_to_be_visible()
@@ -327,6 +337,26 @@ class Dashboard:
         expect(self.loc("#dialog")).to_contain_text("时间冲突")
         expect(self.loc("#dialog")).to_contain_text("较 2026-02 +50.00%")
         self.loc('#dialog [aria-label="关闭窗口"]').click()
+        metric = self.loc(".wing-metric").nth(1)
+        value = metric.locator("b").inner_text()
+        metric.click()
+        self.ready("metrics")
+        expect(self.loc('.kpi[aria-pressed="true"] strong')).to_have_text(value)
+        expect(self.loc(".series-data b").first).to_have_text(value)
+        self.navigate("home")
+        self.navigate("feed")
+        items = self.loc(".feed-list .feed-item")
+        expect(items.first).to_be_visible()
+        messages = self.loc('.feed-tabs [data-value="messages"]')
+        messages.click()
+        expect(messages).to_have_attribute("aria-pressed", "true")
+        expect(items.filter(has_text="验收用来访摘要")).to_be_visible()
+        draft_tab = self.loc('.feed-tabs [data-value="drafts"]')
+        draft_tab.click()
+        expect(draft_tab).to_have_attribute("aria-pressed", "true")
+        expect(items.filter(has_text="验收用来访摘要")).to_have_count(0)
+        expect(items.filter(has_text="验收文稿").first).to_be_visible()
+        expect(self.loc(".feed-list")).not_to_contain_text("末尾私密段落")
         self.navigate("agenda")
         expect(self.loc(".event .danger")).to_have_count(2)
         self.copy(self.loc('.event [data-action="copy"]').first, "schedule list --id s-0001", str(dt.date.today()))
@@ -381,6 +411,13 @@ class Dashboard:
         expect(self.loc("#query")).to_be_focused()
         self.navigate("drafts")
         expect(self.loc(".draft-row")).to_have_count(3)
+        for n in (1, 0):
+            choice = self.loc(".draft-choice").filter(has_text=f"验收文稿 {n}")
+            choice.click()
+            expect(choice).to_have_attribute("aria-pressed", "true")
+            expect(self.loc("#draft-preview h2")).to_have_text(f"验收文稿 {n}")
+            expect(self.loc("#draft-preview")).to_contain_text(f"第{n}组会议资料已收到。")
+            expect(self.loc("#draft-preview")).not_to_contain_text("末尾私密段落")
         self.loc('[data-value="confirmed"]').click()
         expect(self.loc(".draft-row")).to_have_count(1)
         expect(self.loc(".draft-row")).to_contain_text("验收文稿 1")
@@ -423,8 +460,11 @@ class Dashboard:
         temp.replace(source)
         self.loc("#refresh").click()
         expect(self.loc(".stat strong").nth(1)).to_have_text("21项")
-        expect(self.loc(".day").last).to_have_class("day busy")
-        expect(self.loc(".todo-list")).to_contain_text("末页重要待办")
+        self.loc('[data-action="priority"]').click()
+        expect(self.loc("#dialog .day").last).to_have_class("day busy")
+        expect(self.loc("#dialog .todo-list")).to_contain_text("末页重要待办")
+        self.page.keyboard.press("Escape")
+        expect(self.loc("#dialog")).not_to_be_visible()
         self.loc('.stat[href*="view=todo"]').click()
         self.ready("agenda")
         expect(self.loc(".todo-row")).to_have_count(10)
@@ -508,7 +548,7 @@ class Dashboard:
                 buttons = self.loc('main button, #navigation a, #navigation button, #top button').evaluate_all("""buttons => buttons.map(
                     b=>b.getAttribute('aria-label')||b.textContent||'').filter(s=>!s.trim()||/[A-Za-z]/.test(s))""")
                 check(not buttons, f"{PAGES[key]}存在未命名或未中文化的按钮 {buttons}")
-            print(f"通过 {width} 像素宽度下的八页导航和布局检查", flush=True)
+            print(f"通过 {width} 像素宽度下的九页导航和布局检查", flush=True)
 
 
 def main():

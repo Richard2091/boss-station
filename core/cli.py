@@ -41,6 +41,50 @@ def _record_id(positional: str | None, option: str | None) -> str | None:
     return next(iter(values), None)
 
 
+# ---------------------------------------------------------------- 本机信息流
+def _feed_records(state: dict[str, Any]) -> list[dict[str, Any]]:
+    records = state.setdefault("feed", [])
+    if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
+        raise ValueError("消息摘要格式有误，已保留原文件")
+    return records
+
+
+def _feed_items() -> list[dict[str, str]]:
+    fields = ("id", "source", "title", "summary", "priority", "created_at")
+    records = _feed_records(store.load_state())
+    # 同一秒内收录的多条摘要也按写入顺序倒排。
+    items = [{key: item[key] for key in fields} for item in reversed(records)
+             if item.get("status") == "active"]
+    return sorted(items, key=lambda item: item["created_at"], reverse=True)
+
+
+@store.transaction()
+def cmd_feed(a: argparse.Namespace) -> None:
+    if a.action == "list":
+        out({"items": _feed_items()})
+        return
+    state = store.load_state()
+    records = _feed_records(state)
+    if a.action == "add":
+        source, title, summary = a.source.strip(), a.title.strip(), a.summary.strip()
+        if not source or not title or not summary:
+            raise SystemExit("来源、标题和摘要均不能为空")
+        item = {"id": store.next_id(records, "f"), "source": source, "title": title,
+                "summary": summary, "priority": a.priority, "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "status": "active"}
+        records.append(item)
+        store.append_audit("收录消息摘要", item["id"], state=state)
+        out({"ok": True, "item": item})
+        return
+    record_id = _record_id(None, a.id)
+    item = next((row for row in records if row.get("id") == record_id), None)
+    if not item or item.get("status") != "active":
+        raise SystemExit("未找到该编号的在用消息摘要")
+    item["status"] = "archived"
+    store.append_audit("归档消息摘要", record_id, state=state)
+    out({"ok": True, "id": record_id})
+
+
 # ---------------------------------------------------------------- 草稿闸门
 @store.transaction()
 def cmd_draft(a: argparse.Namespace) -> None:
@@ -428,6 +472,18 @@ def cmd_init_templates(_a: argparse.Namespace) -> None:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="core/cli.py", description="老板工作台技能接口")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    if LOCAL_ONLY:
+        feed = sub.add_parser("feed", help="管理用户核对过的本机消息摘要")
+        feed.set_defaults(fn=cmd_feed)
+        actions = feed.add_subparsers(dest="action", required=True)
+        add = actions.add_parser("add", help="收录消息摘要")
+        for field in ("source", "title", "summary"):
+            add.add_argument("--" + field, required=True)
+        add.add_argument("--priority", choices=("normal", "high"), default="normal")
+        actions.add_parser("list", help="按收录时间倒序查看在用摘要")
+        archive = actions.add_parser("archive", help="按编号归档消息摘要")
+        archive.add_argument("--id", required=True)
 
     d = sub.add_parser("draft", help="对外内容起草→确认→审计闸门")
     d.add_argument("action", choices=["create", "list", "confirm", "reject"], nargs="?", default="list")
