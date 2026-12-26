@@ -11,11 +11,15 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from tools.build_macos import WEB
+from tools.build_macos import files
 
 ROOT = Path(__file__).resolve().parents[1]
+WEB_FILES = {destination.removeprefix("web/"): source for source, destination in files().items()
+             if destination.startswith("web/")}
+WEB_MIME = {".html": "text/html", ".js": "application/javascript", ".css": "text/css",
+            ".svg": "image/svg+xml", ".png": "image/png"}
 
 
 class LocalServer(unittest.TestCase):
@@ -28,11 +32,35 @@ class LocalServer(unittest.TestCase):
                 self.assertGreater(server.server_port, 0)
                 self.assertEqual((server.server_name, server.server_port), server.socket.getsockname())
 
+    def test_checkout_web_routes_for_both_modes(self):
+        with patch.dict(os.environ, BOSS_STATION_LOCAL="1"):
+            from core import api
+
+        handler = object.__new__(api.Handler)
+        handler._send = Mock()
+        for local in (True, False):
+            with patch.object(api, "LOCAL_ONLY", local), self.subTest(local=local):
+                for name, source in {"": "web/index.html", **WEB_FILES}.items():
+                    with self.subTest(asset=name or "/"):
+                        handler._file("/" + name)
+                        if not local and name.startswith("details."):
+                            handler._send.assert_called_once_with(404, {"error": "not found"})
+                        else:
+                            args, kwargs = handler._send.call_args
+                            self.assertEqual(args, (200, (ROOT / source).read_bytes()))
+                            self.assertEqual(kwargs["ctype"].split(";")[0], WEB_MIME[Path(source).suffix])
+                            handler._send.assert_called_once()
+                        handler._send.reset_mock()
+
     def test_bare_install(self):
         with tempfile.TemporaryDirectory(prefix="验收 目录 ") as folder:
             base = Path(folder)
             shutil.copytree(ROOT / "core", base / "core", ignore=shutil.ignore_patterns("wx", "__pycache__", "config.py", "main.py", "legacy*.py", "triage.py"))
-            shutil.copytree(ROOT / "web", base / "web")
+            web = base / "web"
+            web.mkdir()
+            for name, source in WEB_FILES.items():
+                shutil.copyfile(ROOT / source, web / name)
+            (web / "private.js").write_text("临时夹具，白名单之外", encoding="utf-8")
             env = dict(os.environ, BOSS_STATION_DATA=str(base / "data"), WORKBUDDY_CONFIG_DIR=str(base / "workbuddy"))
             control = base / "data/logs/service.json"
             p = subprocess.Popen([sys.executable, "-I", "-B", "core/desktop.py", "--port", "49753"], cwd=base, env=env)
@@ -61,15 +89,16 @@ class LocalServer(unittest.TestCase):
                 self.assertTrue(health["local_only"])
                 self.assertEqual(health["app"], "boss-station")
                 self.assertEqual(health["instance"], info["instance"])
-                types = {".html": "text/html", ".js": "application/javascript", ".css": "text/css",
-                         ".svg": "image/svg+xml", ".png": "image/png"}
-                for name in WEB:
+                for name, source in WEB_FILES.items():
                     with self.subTest(asset=name):
-                        source = ROOT / "web/desktop" / name
-                        raw = call("/" + name, mime=types[source.suffix])
+                        path = ROOT / source
+                        raw = call("/" + name, mime=WEB_MIME[path.suffix])
                         self.assertTrue(raw)
-                        self.assertEqual(raw, source.read_bytes())
+                        self.assertEqual(raw, path.read_bytes())
                 self.assertEqual(call("/"), call("/index.html"))
+                self.assertNotEqual(call("/"), call("/details.html"))
+                for path in ("/private.js", "/desktop/index.html", "/desktop/globe.js", "/%2e%2e/core/api.js"):
+                    call(path, status=404)
                 for route in ["/api/brief", "/api/team", "/api/intel", "/api/agenda",
                               "/api/metrics", "/api/audit", "/api/proactive", "/api/snapshot", "/api/drafts"]:
                     self.assertTrue(call(route))

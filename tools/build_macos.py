@@ -26,10 +26,9 @@ RUNTIMES = {
     "x86_64": ("x86_64", "f42a1c210e73a27dcbecb5bafc0ef6733b5d9f2606c73fc714ecef3e3428cfc0"),
 }
 CORE = "__init__ agenda api chamber cli desktop intel library store".split()
-WEB = ("index.html app.js styles.css globe.js instruments.js mark.svg "
-       "atmosphere.js holograms.js orbit.js daylight.css daylight.png advisors.png "
-       "canopy.svg canopy.css modules.css cockpit.css "
-       "bezels.js flight.css night-deck.png day-deck.png").split()
+WEB_HOME = "index.html app.js styles.css".split()
+WEB_SHARED = "earth.js globe.js mark.svg atmosphere.js instruments.js trends.css trends.js advisors.png cockpit.js cockpit.css".split()
+WEB_DETAILS = {"index.html": "details.html", "app.js": "details.js", "styles.css": "details.css"}
 SKILLS = ("boss-station boss-knowledge boss-draft-confirm boss-intel-brief boss-investment-memo "
           "boss-morning-brief boss-schedule chamber-trilingual-speech chamber-weekly-digest").split()
 MEMBERS = ("chairman-office-team-lead executive-secretary message-gatekeeper property-advisor mining-advisor "
@@ -41,7 +40,9 @@ LICENSES = ("bdb bzip2 cpython expat fontconfig freetype libedit libffi liblzma 
 
 def files() -> dict[str, str]:
     mapping = {f"core/{name}.py": f"core/{name}.py" for name in CORE}
-    mapping.update({f"web/desktop/{name}": f"web/{name}" for name in WEB})
+    mapping.update({f"web/{name}": f"web/{name}" for name in WEB_HOME})
+    mapping.update({f"web/desktop/{name}": f"web/{name}" for name in WEB_SHARED})
+    mapping.update({f"web/desktop/{source}": f"web/{target}" for source, target in WEB_DETAILS.items()})
     for name in ("manager.py", "bootstrap.sh", "integration.py"):
         mapping[SOURCE + name] = "installer/" + name
     names = ["安装老板工作台.command", "打开老板工作台.command", "卸载老板工作台.command",

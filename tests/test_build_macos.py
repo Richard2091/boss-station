@@ -51,12 +51,14 @@ class MacBuild(unittest.TestCase):
     def test_static_allowlist(self):
         mapping = build.files()
         core = {"__init__", "agenda", "api", "chamber", "cli", "desktop", "intel", "library", "store"}
-        web = {"app.js", "globe.js", "instruments.js", "mark.svg", "index.html", "styles.css",
-               "atmosphere.js", "holograms.js", "orbit.js", "daylight.css", "daylight.png", "advisors.png",
-               "canopy.svg", "canopy.css", "modules.css", "cockpit.css",
-               "bezels.js", "flight.css", "night-deck.png", "day-deck.png"}
+        main = {"index.html", "app.js", "styles.css"}
+        shared = {"earth.js", "globe.js", "mark.svg", "atmosphere.js", "instruments.js", "trends.css",
+                  "trends.js", "advisors.png", "cockpit.js", "cockpit.css"}
         expected = {f"core/{name}.py": f"core/{name}.py" for name in core}
-        expected.update({f"web/desktop/{name}": f"web/{name}" for name in web})
+        expected.update({f"web/{name}": f"web/{name}" for name in main})
+        expected.update({f"web/desktop/{name}": f"web/{name}" for name in shared})
+        expected.update({"web/desktop/index.html": "web/details.html", "web/desktop/app.js": "web/details.js",
+                         "web/desktop/styles.css": "web/details.css"})
         for name in ("manager.py", "integration.py", "bootstrap.sh"):
             expected["packaging/macos/" + name] = "installer/" + name
         other = {"安装老板工作台.command", "卸载老板工作台.command", "打开老板工作台.command",
@@ -90,11 +92,14 @@ class MacBuild(unittest.TestCase):
         scripts = {k for k, v in mapping.items() if v.endswith((".sh", ".command"))}
         self.assertEqual(len(scripts), 4)
         contents = {name: (build.ROOT / name).read_bytes() if name in scripts else b"snapshot" for name in mapping}
+        contents["web/index.html"] = b"overview snapshot"
+        contents["web/desktop/index.html"] = b"details snapshot"
         with patch.object(build, "git", return_value=git_archive(contents)) as git:
             result = build.committed_files("abc1234")
             git.assert_called_once_with("archive", "--format=tar", "abc1234", "--", *mapping)
         self.assertEqual(set(result), set(mapping.values()))
-        self.assertEqual(result["web/index.html"], b"snapshot")
+        self.assertEqual(result["web/index.html"], b"overview snapshot")
+        self.assertEqual(result["web/details.html"], b"details snapshot")
         for item in scripts:
             script = result[mapping[item]]
             self.assertTrue(script.startswith(b"#!/bin/bash\n"), item)
@@ -113,7 +118,7 @@ class MacBuild(unittest.TestCase):
         valid = {"private-free/bootstrap.sh": b"#!/bin/bash\ntrue\n", "core/cli.py": b"snapshot"}
         cases = [{**valid, name: b"forbidden"} for name in (
             "data/knowledge.json", ".env", "core/wx/example.py", "core/legacy_cli.py",
-            "workbuddy/skills/boss-wechat-lookup/SKILL.md", "web/index.html", "installer/core_setup_helper.py",
+            "workbuddy/skills/boss-wechat-lookup/SKILL.md", "web/private.js", "installer/core_setup_helper.py",
         )]
         cases.extend([{**valid, "private-free/bootstrap.sh": bad} for bad in (
             b"#!/bin/bash\r\ntrue\r\n", b"#!/bin/bash\ntrue\r\n", b"\xef\xbb\xbf#!/bin/bash\n", b"", None,

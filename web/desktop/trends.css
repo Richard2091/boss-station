@@ -1,0 +1,373 @@
+.boss-trends {
+  --trend-primary: var(--cyan, #50e4f0);
+  --trend-secondary: var(--gold, #edbd79);
+  --trend-text: var(--text, var(--ink-2, #c7d7eb));
+  --trend-muted: var(--muted, var(--ink-2, #849db8));
+  --trend-surface: var(--surface-solid, var(--panel-solid, #081122));
+  --trend-axis: color-mix(in srgb, var(--trend-muted) 84%, var(--trend-primary));
+  --trend-grid: color-mix(in srgb, var(--trend-primary) 19%, transparent);
+  --trend-frame: color-mix(in srgb, var(--trend-primary) 34%, var(--line));
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+html[data-view="panel"] .boss-trends {
+  --trend-primary: var(--accent, #53caff);
+}
+
+.boss-trends--analysis { gap: 8px; }
+
+.boss-trends__readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 13px;
+  row-gap: 4px;
+}
+
+.boss-trends .wing-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  text-decoration: none;
+  border-radius: 0;
+  color: var(--ink);
+}
+
+.boss-trends .wing-metric > span {
+  color: var(--trend-text);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.boss-trends .wing-metric:hover > span { color: var(--trend-primary); }
+
+.boss-trends .wing-metric > b {
+  color: var(--ink, var(--trend-text));
+  font: 690 clamp(32px, 11.2cqi, 56px)/1.02 var(--digits, var(--display, sans-serif));
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.045em;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.boss-trends .wing-metric > b small {
+  padding-inline-start: .5em;
+  font: 500 clamp(11px, 3.5cqi, 15px)/1.35 var(--sans, sans-serif);
+  letter-spacing: 0;
+  color: var(--trend-text);
+}
+
+.boss-trends__change, .boss-trends__period {
+  font: 550 11px/1.4 var(--sans, sans-serif);
+  color: var(--trend-axis);
+}
+
+.boss-trends__change[data-direction="up"] { color: var(--trend-primary); }
+.boss-trends__change[data-direction="down"] { color: var(--danger, #d05050); }
+
+boss-trend-plot {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.boss-trends__plot--year { --trend-secondary: var(--trend-primary); }
+
+.boss-trends__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-height: 26px;
+  gap: 4px 14px;
+  margin-bottom: 2px;
+  font: 500 11px/1.4 var(--sans, sans-serif);
+  color: var(--trend-axis);
+}
+
+.boss-trends__unit:empty { display: none; }
+
+.boss-trends__legend {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 12px;
+  min-width: 0;
+  color: var(--trend-text);
+}
+
+.boss-trends__legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.boss-trends__legend > span[hidden] { display: none; }
+
+.boss-trends__legend > span::before {
+  content: '';
+  width: 16px;
+  flex: 0 0 16px;
+  height: 9px;
+  background:
+    radial-gradient(circle at center, var(--trend-surface) 1px, var(--legend-color) 1.5px 2.5px, transparent 3px),
+    linear-gradient(var(--legend-color), var(--legend-color)) center / 100% 1px no-repeat;
+  --legend-color: var(--trend-primary);
+}
+
+.boss-trends__legend > span[data-secondary]::before { --legend-color: var(--trend-secondary); }
+
+.boss-trends__plot--year .boss-trends__legend > span[data-secondary]::before {
+  background: repeating-linear-gradient(90deg, var(--trend-secondary) 0 3px, transparent 3px 6px) center / 100% 1px no-repeat;
+  opacity: .65;
+}
+
+.boss-trends__range {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+.boss-trends__range::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: 9px;
+  top: calc(50% - 3px);
+  width: 5px;
+  height: 5px;
+  border-bottom: 1px solid var(--trend-axis);
+  border-right: 1px solid var(--trend-axis);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.boss-trends__range select {
+  appearance: none;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 0 22px 0 8px;
+  border: 1px solid var(--trend-frame);
+  border-radius: 3px;
+  background: var(--trend-surface);
+  color: var(--trend-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.boss-trends__range select:hover { border-color: var(--trend-primary); }
+
+.boss-trends__chart {
+  width: 100%;
+  height: auto;
+  min-height: clamp(136px, 49cqi, 250px);
+  flex: 1 1 auto;
+  position: relative;
+  isolation: isolate;
+}
+
+.boss-trends--analysis .boss-trends__chart { min-height: clamp(142px, 37cqi, 219px); }
+
+.boss-trends__chart > svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.boss-trends__grid { stroke: var(--trend-grid); stroke-width: .75; }
+.boss-trends__baseline { stroke: var(--trend-frame); fill: none; }
+.boss-trends__labels {
+  fill: var(--trend-axis);
+  font: 520 11px var(--digits, var(--sans, sans-serif));
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.boss-trends__axis-end { fill: var(--trend-primary); }
+.boss-trends__main, .boss-trends__spark { color: var(--trend-primary); }
+.boss-trends__secondary { color: var(--trend-secondary); }
+
+.boss-trends__trace,
+.boss-trends__trace-halo {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.boss-trends__trace-halo { stroke-width: 7; opacity: .16; }
+.boss-trends__previous .boss-trends__trace { stroke-dasharray: 4 5; stroke-width: 1.45; opacity: .62; }
+.boss-trends__dot { fill: var(--trend-surface); stroke: currentColor; stroke-width: 1.65; }
+.boss-trends__previous .boss-trends__dot { stroke-width: 1; opacity: .58; }
+.boss-trends__dot--end { fill: var(--ink); stroke-width: 2.15; filter: drop-shadow(0 0 4px currentColor); }
+
+.boss-trends__end-halo {
+  color: var(--trend-primary);
+  fill: color-mix(in srgb, currentColor 22%, transparent);
+  stroke: currentColor;
+  stroke-width: .8;
+  opacity: .61;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: local-trend-pulse 3.3s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes local-trend-pulse {
+  0%, 100% { opacity: .63; transform: scale(1); }
+  55% { opacity: .18; transform: scale(1.42); }
+}
+
+.boss-trends__guide, .boss-trends__focus-line {
+  fill: none;
+  stroke: var(--trend-primary);
+  stroke-dasharray: 2 4;
+  opacity: .43;
+  pointer-events: none;
+}
+
+.boss-trends__focus-line { opacity: .84; }
+.boss-trends__chart.is-inspecting .boss-trends__guide { opacity: .15; }
+.boss-trends__chart.is-inspecting .boss-trends__badge { visibility: hidden; }
+
+.boss-trends__badge, .boss-trends__tooltip {
+  position: absolute;
+  z-index: 1;
+  color: var(--trend-primary);
+  background: var(--trend-surface);
+  border: 1px solid var(--trend-frame);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+.boss-trends__badge {
+  top: var(--tip-y);
+  left: var(--tip-x);
+  transform: translate(-100%, -67%);
+  padding: 3px 7px;
+  white-space: nowrap;
+  font: 670 12px/1.22 var(--digits, var(--sans, sans-serif));
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-trends__tooltip {
+  max-width: calc(100% - 8px);
+  padding: 6px 8px;
+  box-shadow: 0 4px 14px rgba(2, 11, 20, .22);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.boss-trends__tooltip > span { display: block; color: var(--trend-text); }
+
+.boss-trends__minis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 122px), 1fr));
+  gap: 8px 14px;
+  border-top: 1px solid var(--trend-frame);
+  padding-top: 11px;
+}
+
+.boss-trends .boss-trends__mini {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  grid-template-rows: min-content auto;
+  align-items: end;
+  column-gap: 5px;
+}
+
+.boss-trends .boss-trends__mini:not(:first-child) {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 12px;
+}
+
+.boss-trends .boss-trends__mini > span { grid-area: 1 / 1 / 2 / 3; }
+.boss-trends .boss-trends__mini > b {
+  grid-area: 2 / 1;
+  font-size: clamp(20px, 6.4cqi, 34px);
+  white-space: nowrap;
+}
+.boss-trends .boss-trends__mini > b small { font-size: 10px; }
+.boss-trends .boss-trends__mini:not(:has(.boss-trends__spark)) > b { grid-column: 1 / -1; }
+
+.boss-trends__spark {
+  display: block;
+  grid-area: 2 / 2;
+  width: 100%;
+  height: 33px;
+  min-width: 0;
+  overflow: visible;
+  fill: currentColor;
+}
+
+.boss-trends__spark .boss-trends__trace { stroke-width: 1.5; }
+.boss-trends__spark-end { filter: drop-shadow(0 0 2px currentColor); }
+
+.boss-trends__empty {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 152px;
+  justify-items: center;
+  align-content: center;
+  gap: 6px;
+  padding: 14px;
+  text-align: center;
+  border: 1px solid var(--line);
+  background:
+    radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--trend-primary) 7%, transparent), transparent 68%),
+    repeating-linear-gradient(90deg, transparent 0 23px, var(--line) 23px 24px),
+    repeating-linear-gradient(0deg, transparent 0 23px, var(--line) 23px 24px);
+  color: var(--trend-primary);
+}
+
+.boss-trends__empty > strong { color: var(--ink, var(--trend-text)); font-size: 16px; }
+.boss-trends__empty > p { color: var(--trend-muted); font-size: 12px; margin: 0; }
+.boss-trends__empty > button { margin-top: 4px; }
+
+.boss-trends__sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container (max-width: 272px) {
+  .boss-trends__readout { column-gap: 9px; }
+  .boss-trends__bar { column-gap: 7px; }
+  .boss-trends__minis { gap: 7px; }
+  .boss-trends .boss-trends__mini:not(:first-child) { padding-inline-start: 7px; }
+  .boss-trends .boss-trends__mini > b { white-space: normal; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boss-trends__end-halo { animation: none; }
+}

@@ -12,57 +12,85 @@
       if (localStorage.getItem('boss_workbench_layout') === 'single') document.documentElement.dataset.layout = 'single';
     } catch {}
   </script>
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/canopy.css">
-  <link rel="stylesheet" href="/cockpit.css">
-  <link rel="stylesheet" href="/daylight.css">
-  <link rel="stylesheet" href="/modules.css">
-  <link rel="stylesheet" href="/flight.css">
-  <script defer src="/bezels.js"></script>
-  <script defer src="/instruments.js"></script>
-  <script defer src="/holograms.js"></script>
+  <link rel="stylesheet" href="/details.css">
   <script defer src="/atmosphere.js"></script>
-  <script defer src="/orbit.js"></script>
+  <script defer src="/instruments.js"></script>
+  <script defer src="/earth.js"></script>
   <script defer src="/globe.js"></script>
-  <script defer src="/app.js"></script>
+  <script defer src="/details.js"></script>
 </head>
 <body>
   <canvas id="atmosphere" aria-hidden="true"></canvas>
-  <div id="canopy" aria-hidden="true"></div>
-  <a href="#workspace" class="skip">跳到正文</a>
-  <aside id="rail">
-    <div class="drawer-head"><strong>工作台导航</strong><button class="icon-button" type="button" data-action="menu" aria-label="收起导航"><span data-icon="close"></span></button></div>
-    <nav id="navigation" aria-label="工作台页面"></nav>
-    <div id="terrain" aria-hidden="true"></div>
-    <div class="rail-foot">
-      <div class="privacy"><span data-icon="shield"></span><div><strong>本机存储</strong><small>只读看板 · 本机访问</small></div></div>
-      <button type="button" class="drawer-help" data-action="help"><span data-icon="help"></span>使用帮助<span data-icon="right"></span></button>
+  <div id="boot-screen" class="boot-screen" role="status" aria-label="正在启动老板工作台">
+    <div class="boot-grid" aria-hidden="true"></div>
+    <div class="boot-frame" aria-hidden="true">
+      <span class="boot-corner tl"></span><span class="boot-corner tr"></span>
+      <span class="boot-corner bl"></span><span class="boot-corner br"></span>
+      <div class="boot-meta boot-meta-top"><span>01</span><span>本机只读</span><span>02</span></div>
+      <div class="boot-meta boot-meta-bottom"><span>03</span><span>工作资料</span><span>04</span></div>
     </div>
-  </aside>
-  <button type="button" id="shade" aria-label="收起导航" data-action="menu" hidden></button>
+    <div class="boot-core">
+      <div class="boot-iris" aria-hidden="true">
+        <svg class="boot-ring-svg" viewBox="0 0 220 220" fill="none">
+          <circle cx="110" cy="110" r="102" stroke="var(--line-strong)" stroke-width="1" stroke-dasharray="16 8 3 8" class="boot-spin-slow"/>
+          <circle cx="110" cy="110" r="90" stroke="var(--cyan)" stroke-opacity=".48" stroke-width="3.5" stroke-dasharray="1 5.2"/>
+          <circle cx="110" cy="110" r="78" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-dasharray="110 380" class="boot-spin"/>
+          <circle cx="110" cy="110" r="64" stroke="var(--line-strong)" stroke-width="1" stroke-dasharray="4 6"/>
+          <circle cx="110" cy="110" r="52" stroke="var(--cyan)" stroke-opacity=".22" stroke-width="0.9"/>
+          <path d="M110 4v10M110 206v10M4 110h10M206 110h10" stroke="var(--cyan)" stroke-width="1.3" stroke-opacity=".8"/>
+          <path d="M36 36l6 6M184 36l-6 6M36 184l6-6M184 184l-6-6" stroke="var(--accent)" stroke-width="1" stroke-opacity=".5"/>
+        </svg>
+        <img src="/mark.svg" width="44" height="44" alt="">
+      </div>
+      <div class="boot-title">老板工作台</div>
+      <div class="boot-sub">分项查看</div>
+      <div class="boot-progress" aria-hidden="true"><i id="boot-bar"></i></div>
+      <div class="boot-telemetry">
+        <span id="boot-stage">正在读取本机记录…</span>
+        <span class="boot-nodes" aria-hidden="true"><i class="is-on">01</i><i id="boot-n2">02</i><i id="boot-n3">03</i></span>
+      </div>
+    </div>
+  </div>
+  <a href="#workspace" class="skip">跳到正文</a>
   <div class="shell">
     <header id="top">
       <button type="button" class="icon-button hamburger" data-action="menu" aria-label="展开导航" aria-controls="rail" aria-expanded="false"><span data-icon="menu"></span></button>
       <div class="identity">
-        <a class="brand" href="#home" aria-label="返回工作台首页"><img src="/mark.svg" width="32" height="32" alt=""><strong id="brand">老板工作台</strong></a>
+        <a class="brand" href="/" aria-label="返回工作台长页" title="返回工作台长页"><img src="/mark.svg" width="28" height="28" alt=""><strong id="brand">老板工作台</strong></a>
         <button type="button" class="icon-button helper" data-action="help" title="使用帮助" aria-label="使用帮助"><span data-icon="help"></span></button>
         <button type="button" class="top-search icon-button" aria-keyshortcuts="Meta+k Control+k" data-action="palette" title="搜索页面与指令" aria-label="指令中心，搜索页面和指令"><span data-icon="command"></span><span>指令中心</span></button>
       </div>
       <div class="plaque"><b id="location">今日总览</b></div>
       <div class="utilities">
         <span class="status" id="status" role="status"><i></i>正在连接</span>
+        <span class="telemetry-pulse" aria-hidden="true" title="系统实时脉冲">
+          <svg viewBox="0 0 60 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <line x1="0" y1="10" x2="60" y2="10" stroke="var(--line-strong)" stroke-width="0.7" stroke-dasharray="2 3"/>
+            <path class="pulse-base" d="M0 10H14L18 10L21 4L25 16L29 3L33 14L36 10H60" stroke="var(--accent)" stroke-opacity=".28" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path class="pulse-beam" d="M0 10H14L18 10L21 4L25 16L29 3L33 14L36 10H60" stroke="var(--cyan)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
         <button type="button" id="layout" data-action="layout" aria-controls="workspace" aria-label="切换为单屏浏览"><span>单屏</span><span>分页</span></button>
         <button type="button" class="icon-button" id="refresh" title="刷新数据" aria-label="刷新数据" data-action="refresh"><span data-icon="refresh"></span></button>
         <button type="button" class="icon-button" id="theme" aria-label="切换深浅色" data-action="theme"></button>
         <div class="clock" aria-label="本机时间"><span data-icon="clock"></span><time id="clock"></time></div>
       </div>
     </header>
+    <aside id="rail">
+      <div class="drawer-head"><strong>工作台导航</strong><button class="icon-button" type="button" data-action="menu" aria-label="收起导航"><span data-icon="close"></span></button></div>
+      <nav id="navigation" aria-label="工作台页面"></nav>
+      <div class="rail-foot">
+        <div class="privacy"><span data-icon="shield"></span><div><strong>本机存储</strong><small>只读看板 · 本机访问</small></div></div>
+        <button type="button" class="drawer-help" data-action="help"><span data-icon="help"></span>使用帮助<span data-icon="right"></span></button>
+      </div>
+    </aside>
     <div id="problem" role="alert" hidden></div>
     <main id="workspace" tabindex="-1" aria-busy="true">
-      <div class="waiting">正在读取本机资料…</div>
+      <div class="waiting"><span class="waiting-ring" aria-hidden="true"></span><span>正在扫描并装载本机资料…</span></div>
       <noscript>请允许浏览器运行脚本后重新打开工作台。</noscript>
     </main>
     <footer><span id="version">老板工作台</span><i aria-hidden="true"></i><span id="updated"></span></footer>
+    <button type="button" id="shade" aria-label="收起导航" data-action="menu" hidden></button>
   </div>
   <dialog id="dialog" aria-labelledby="dialog-title"><div id="dialog-body"></div></dialog>
   <div id="toast" role="status" hidden></div>

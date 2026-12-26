@@ -25,8 +25,8 @@ from playwright.sync_api import expect, sync_playwright
 from accept_macos import check, fetch
 
 PROJECT = Path(__file__).resolve().parents[1]
-PAGES = dict(feed="信息流", agenda="日程待办", metrics="经营分析", intel="情报雷达",
-             home="今日总览", knowledge="公司知识库", drafts="草稿决策", team="专家团队", audit="操作记录")
+PAGES = dict(home="今日总览", feed="信息流", agenda="日程待办", metrics="经营分析", intel="情报雷达",
+             knowledge="公司知识库", drafts="草稿决策", team="专家团队", audit="操作记录")
 APP = "$HOME/Library/Application Support/老板工作台"
 ENTRY = f'"{APP}/工作台"'
 CLIPBOARD = """
@@ -140,7 +140,7 @@ class Dashboard:
         p.on("response", lambda r: self.errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
         p.route("**/*", self.local_request)
         self.loc = p.locator
-        p.goto(self.origin + "/", wait_until="load")
+        p.goto(self.origin + "/details.html", wait_until="load")
         self.ready("home")
 
     def local_request(self, route):
@@ -182,19 +182,167 @@ class Dashboard:
         self.page.close()
         check(not self.errors, f"看板运行异常 {self.errors}")
 
+    def long_page(self, *, samples=False):
+        """验收默认入口、长页数据、锚点和两种首屏布局。与分项页使用独立的浏览器存储。"""
+        p = self.page.context.browser.new_page(viewport={"width": 1440, "height": 900},
+                                               locale="zh-CN", reduced_motion="reduce")
+        p.set_default_timeout(15000)
+        p.add_init_script(CLIPBOARD)
+        p.on("pageerror", lambda error: self.errors.append(f"长页 {error}"))
+        p.on("response", lambda r: self.errors.append(f"长页 {r.status} {r.url}") if r.status >= 400 else None)
+        p.on("request", lambda r: self.errors.append("本机版尝试请求未启用的消息通道")
+             if "/api/wechat/" in r.url else None)
+        p.route("**/*", self.local_request)
+        find = p.locator
+        sections = ["hero", "value", "agenda", "intel", "live", "gates", "metrics", "decide", "audit"]
+        titles = ["为您做了什么", "今日议程", "情报雷达", "实时神经流", "三道闸门", "经营指标", "决策台", "留痕与能力"]
+
+        def open_board():
+            p.goto(self.origin + "/", wait_until="load")
+            expect(find("#onlineLabel")).to_have_text("本机已连接")
+            expect(find("#sec-hero")).to_have_attribute("aria-busy", "false")
+            expect(find("#team .mem").first).to_be_visible()
+
+        def go(key):
+            if find("#showNav").is_visible():
+                find("#showNav").click()
+            target = "#sec-" + key
+            find(f'#boardNav a[href="{target}"]').click()
+            expect(find("#boardNav [aria-current]")).to_have_attribute("href", target)
+            expect(find(target)).to_be_in_viewport()
+            check(find(target).bounding_box()["y"] >= find("#top").bounding_box()["height"] - 2,
+                  f"{key} 被固定栏遮挡")
+
+        def layout(view, width, height):
+            p.set_viewport_size({"width": width, "height": height})
+            p.evaluate("() => new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))")
+            sizes = p.evaluate("""() => {
+                const rect=sel=>document.querySelector(sel)?.getBoundingClientRect();
+                const actual=document.documentElement;
+                const globe=rect('#globe'), stage=rect('#businessGlobe'), bar=rect('.action-bar');
+                const mini=rect('.boss-trends__minis'), chart=rect('.metric-preview .boss-trends__chart');
+                const nav=rect('#boardNav');
+                const buttons=[...document.querySelectorAll('#boardNav a, .action-bar a, .action-bar button, .calendar-line button, .stat>span:first-child')];
+                const overflow=buttons.filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1);
+                return [actual.scrollWidth,actual.scrollHeight,globe.width,globe.height,stage?.height||0,
+                    bar.bottom,mini&&chart?mini.top-chart.bottom:null,nav.height,
+                    overflow.map(el=>el.innerText),chart?.height||0];
+            }""")
+            sw, sh, gw, gh, second, bottom, gap, nav, overflow, plot = sizes
+            check(sw <= width+1 and height < sh < 30000, f"长页{view} {width} 滚动范围异常 {sizes}")
+            check(min(gw, gh) > 120 and second < 1000, f"长页画布尺寸错误 {sizes}")
+            check((width <= 980) == (nav == 0), f"长页{view} {width} 导航显示状态错误")
+            if width >= 1200:
+                check(bottom <= height+1, f"桌面首屏超出一屏 {sizes}")
+            check(not overflow, f"长页{view} {width} 操作或标签溢出 {overflow}")
+            if samples:
+                check(0 < second and plot >= 90 and gap is not None and gap >= 0,
+                      f"长页{view} {width} 经营读数重叠或画布未绘制 {sizes}")
+
+        try:
+            open_board()
+            expect(find("html")).to_have_attribute("data-view", "holo")
+            expect(find("main > section")).to_have_count(9)
+            check(find("main > section").evaluate_all("els=>els.map(el=>el.id)") ==
+                  ["sec-" + key for key in sections], "长页标题分区顺序错误")
+            expect(find("#boardNav a")).to_have_text(["顶部"] + [f"{i:02d}{s}" for i, s in enumerate(titles, 1)])
+            expect(find(".block-head h2")).to_have_text([f"{i:02d}{s}" for i, s in enumerate(titles, 1)])
+            expect(find(".stat>span:first-child")).to_have_text(["本次守护已读消息", "筛出的要紧事项", "待您确认的草稿", "今日日程"])
+            expect(find(".stat strong b")).to_have_text(["—", "0", "1" if samples else "0", "2" if samples else "0"])
+            expect(find("#stream")).to_contain_text("微信只读通道未接入")
+            expect(find("#gates .gn")).to_have_text(["—"] * 4)
+            expect(find("body")).to_have_class(re.compile(r"\bmasked\b"))
+            expect(find(".calendar-line button")).to_have_count(7)
+            find(".calendar-line button[aria-current]").click()
+            expect(find("#itemBody")).to_contain_text("经营例会" if samples else "没有登记的日程")
+            p.keyboard.press("Escape")
+            find(".brief-cta").click()
+            expect(find("#briefCopy")).to_contain_text("今日日程")
+            find("#briefDialog [data-close]").click()
+            find("#globeHeading button").click()
+            expect(find("#hub .node")).to_have_count(10)
+            p.keyboard.press("Escape")
+            if samples:
+                expect(find(".brief-event")).to_have_count(2)
+                expect(find(".brief-event.collision")).to_have_count(2)
+                find(".brief-event").first.click()
+                expect(find("#itemTitle")).to_have_text("经营例会")
+                p.keyboard.press("Escape")
+                find("#intelPreview [data-news]").first.click()
+                expect(find("#itemBody")).to_contain_text("虚构资料")
+                p.keyboard.press("Escape")
+                expect(find(".metric-face")).to_have_count(2)
+                expect(find("#analyticsPlot [data-secondary]")).to_have_count(0)
+                expect(find("#analyticsPlot .boss-trends__main circle")).to_have_count(3)
+                find(".metric-face").last.click()
+                expect(find(".metric-face").last).to_have_attribute("aria-pressed", "true")
+                expect(find("#analyticsPlot [data-secondary]")).to_have_count(0)
+                find("#analyticsPlot .boss-trends__chart").press("ArrowLeft")
+                expect(find("#analyticsPlot output")).to_contain_text("2026-02")
+                go("intel")
+                find('#intelTabs [data-k="industry"]').click()
+                expect(find("#intelList")).to_contain_text("区域项目进度")
+                expect(find("#intelList")).not_to_contain_text("海外动态")
+                find('#intelTabs [data-k="all"]').click()
+            else:
+                expect(find(".boss-trends__empty")).to_contain_text("暂无经营报表")
+                expect(find(".metric-face")).to_have_count(0)
+                find(".preview-empty [data-say]").click()
+                p.wait_for_function("window.copied==='帮我添加日程'")
+            for key in sections[1:]+["hero"]:
+                go(key)
+            p.keyboard.press("Control+k")
+            find("#paletteInput").fill("留痕与能力")
+            find("#paletteInput").press("Enter")
+            expect(find('#boardNav [aria-current]')).to_have_attribute("href", "#sec-audit")
+            go("hero")
+            find("#settingsBtn").click()
+            find("#themeBtn").click()
+            expect(find("html")).to_have_attribute("data-theme", "light")
+            p.keyboard.press("Escape")
+            for mode in ("holo", "panel"):
+                if mode == "panel":
+                    find("#settingsBtn").click()
+                    find('[data-look="panel"]').click()
+                    p.keyboard.press("Escape")
+                    p.reload(wait_until="load")
+                    expect(find("#onlineLabel")).to_have_text("本机已连接")
+                    expect(find("html")).to_have_attribute("data-theme", "light")
+                expect(find("html")).to_have_attribute("data-view", mode)
+                expect(find("#globe")).to_have_attribute("data-mode", "holo" if mode == "holo" else "radar")
+                for width, height in [(1920,1080), (1366,768), (1280,720), (1024,768), (820,1180), (390,844), (320,700)]:
+                    layout(mode, width, height)
+                go("metrics")
+                go("hero")
+                p.set_viewport_size({"width": 1440, "height": 900})
+            find('#sec-agenda .section-action').click()
+            expect(find("#navigation [aria-current]")).to_have_attribute("data-page", "agenda")
+            find("#top .brand").click()
+            expect(find("#onlineLabel")).to_have_text("本机已连接")
+            check(not self.errors, f"页面异常 {self.errors}")
+            print("通过顶部与八个分区、切换视图、弹窗、命令面板和七档宽度检查" +
+                  ("（虚构样本）" if samples else "（空数据）"), flush=True)
+        finally:
+            p.close()
+
     def cockpit_layout(self):
         width = self.page.viewport_size["width"]
-        left, center, right = [self.loc(selector).bounding_box() for selector in
-                               (".wing.left", ".central-console", ".wing.right")]
-        if width > 900:
-            check(left["x"] + left["width"] <= center["x"] and center["x"] + center["width"] <= right["x"],
-                  f"{width} 像素宽时两侧仪表没有分列投影台左右")
-            dock = self.loc("#rail").bounding_box()
-            keys = self.loc(".control-strip").bounding_box()
-            check(keys["y"] + keys["height"] <= dock["y"], "底部导航遮挡快捷操作")
+        top_box = self.loc(".home-top").bounding_box()
+        agenda, metrics, intel = [self.loc(selector).bounding_box() for selector in
+                                  (".bento-agenda", ".bento-metrics", ".bento-intel")]
+        strip = self.loc(".control-strip").bounding_box()
+        if width > 1020:
+            header = self.loc("#top").bounding_box()
+            nav = self.loc("#rail").bounding_box()
+            check(nav["y"] >= header["y"] + header["height"] - 1, "顶部胶囊导航未置于顶栏下方")
+            check(top_box["y"] >= nav["y"] + nav["height"] - 1, "顶部导航遮挡首页主内容")
+            check(agenda["x"] + agenda["width"] <= intel["x"] + 1 and intel["x"] + intel["width"] <= metrics["x"] + 1,
+                  f"{width} 像素宽时左右双翼与中央星盘没有水平并列")
+            check(strip["y"] >= max(agenda["y"] + agenda["height"], metrics["y"] + metrics["height"],
+                                    intel["y"] + intel["height"]) - 1, "底部快捷条与 Bento 卡片重叠")
         else:
-            check(center["y"] + center["height"] <= min(left["y"], right["y"]),
-                  f"{width} 像素宽时应先显示星盘和今日概览")
+            check(top_box["y"] + top_box["height"] <= agenda["y"] + 2,
+                  f"{width} 像素宽时应先显示问候与核心指标")
 
     def layout_switch(self, *, samples=False, narrow=False):
         page = self.page
@@ -292,7 +440,7 @@ class Dashboard:
         expect(draft.locator("#draft-preview h2")).to_have_text("验收文稿 1")
         expect(draft.locator('.draft-choice[data-value="d-0002"]')).to_have_attribute("aria-pressed", "true")
         tomorrow = str(dt.date.today() + dt.timedelta(days=1))
-        self.page.goto(f"{self.origin}/#agenda?date={tomorrow}", wait_until="load")
+        self.page.goto(f"{self.origin}/details.html#agenda?date={tomorrow}", wait_until="load")
         self.ready("agenda")
         self.page.reload(wait_until="load")
         self.ready("agenda")
@@ -660,7 +808,11 @@ class Dashboard:
                 expect(menu).to_be_visible()
             if menu.is_visible():
                 menu.press("Enter")
-                self.loc('#rail [data-action="help"]').press("Enter")
+                expect(menu).to_have_attribute("aria-expanded", "true")
+                help_button = self.loc('#rail [data-action="help"]')
+                help_button.focus()
+                expect(help_button).to_be_focused()
+                help_button.press("Enter")
                 expect(self.loc("#dialog")).to_be_visible()
                 self.page.keyboard.press("Escape")
                 expect(self.loc("#dialog")).not_to_be_visible()
@@ -700,8 +852,10 @@ def main():
                     home = Path(tmp)
                     with service(root, home) as (port, cli):
                         board = Dashboard(browser, port)
+                        board.long_page()
                         board.first_run()
                         seed(cli, home)
+                        board.long_page(samples=True)
                         board.with_samples()
                         board.long_lists(cli, home)
                         board.widths((320, 390, 820, 1024, 1440))

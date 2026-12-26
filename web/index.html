@@ -1,102 +1,161 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark" data-view="holo">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
-<script>
-/* 首屏前定主题，避免闪色：用户选过就用选过的（与旧版同一个键），否则跟随系统 */
-(function () {
-  var t = null;
-  try { t = localStorage.getItem('boss_workbench_theme'); } catch (e) {}
-  if (t !== 'light' && t !== 'dark') t = (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', t);
-})();
-</script>
-<title>老板工作台 · 经营指挥舱</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%2305070d' stroke='%23d8b26a' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23d8b26a'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>老板工作台 · 经营指挥舱</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <script>
+    try {
+      const saved = localStorage.getItem('boss_workbench_theme');
+      if (saved === 'light' || (saved === 'auto' && matchMedia('(prefers-color-scheme: light)').matches))
+        document.documentElement.dataset.theme = 'light';
+      if (localStorage.getItem('boss_workbench_view') === 'panel') document.documentElement.dataset.view = 'panel';
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/trends.css">
+  <link rel="stylesheet" href="/cockpit.css">
+  <script defer src="/atmosphere.js"></script>
+  <script defer src="/earth.js"></script>
+  <script defer src="/globe.js"></script>
+  <script defer src="/trends.js"></script>
+  <script defer src="/cockpit.js"></script>
+  <script defer src="/app.js"></script>
 </head>
 <body>
-<!-- 背景：极光 + 网格 + 颗粒（纯 CSS，无数据） -->
-<div class="aurora" aria-hidden="true"><i class="a1"></i><i class="a2"></i><i class="a3"></i></div>
-<div class="bg-grid" aria-hidden="true"></div>
-<div class="bg-noise" aria-hidden="true"></div>
-<canvas class="bg-net" id="bgNet" aria-hidden="true"></canvas>
-
-<!-- 开场：每项都是真实自检结果 -->
-<div id="boot" class="boot" hidden>
-  <div class="boot-grid" aria-hidden="true"></div>
-  <div class="boot-center">
-    <div class="boot-logo"><span id="bootLogo">董</span><i></i><b></b></div>
-    <div class="boot-title" id="bootTitle">老板工作台</div>
-    <div class="boot-sub">本机 AI 经营中枢 · 正在自检</div>
-    <ol class="boot-steps" id="bootSteps"></ol>
-    <div class="boot-bar"><i id="bootBar"></i></div>
-  </div>
-  <div class="boot-skip">点击或按任意键跳过</div>
-</div>
-
-<header class="topbar">
-  <div class="brand">
-    <div class="emblem"><span id="logo">董</span></div>
-    <div class="brand-text">
-      <div class="eyebrow">EXECUTIVE COMMAND CENTER</div>
-      <h1 id="company">老板工作台</h1>
+  <a class="skip-main" href="#sec-value">跳到第一个分区</a>
+  <canvas id="atmosphere" aria-hidden="true"></canvas>
+  <div class="boot" id="boot" hidden>
+    <div class="boot-grid"></div>
+    <div class="boot-center">
+      <div class="boot-logo"><span id="bootLogo">董</span><i></i><b></b></div>
+      <div class="boot-title" id="bootTitle">老板工作台</div>
+      <div class="boot-sub">本机智能经营中枢 · 正在自检</div>
+      <ol class="boot-steps" id="bootSteps"></ol>
+      <div class="boot-bar"><i id="bootBar"></i></div>
     </div>
+    <div class="boot-skip">点击或按任意键跳过</div>
   </div>
-  <div class="chips" id="chips">
-    <span class="chip" id="chipWx"><i class="dot"></i><span>微信：检测中</span></span>
-    <span class="chip" id="chipUp" title="本次守护时长"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.4 1.6"/></svg><span>守护 —</span></span>
-    <span class="chip" id="chipRules" title="已启用的微信提醒规则"><svg viewBox="0 0 16 16"><path d="M3 4h10M3 8h7M3 12h4"/></svg><span>规则 —</span></span>
-    <span class="chip chip-lock" title="只读视图；数据存在这台电脑的 data 目录，没有云端数据库"><svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg><span>只读 · 本机存储</span></span>
-  </div>
-  <div class="top-right">
-    <div class="clock">
-      <div class="clock-time" id="clockTime">--:--<small>--</small></div>
-      <div class="clock-date" id="clockDate">----</div>
+  <header class="topbar" id="top">
+    <button class="tool menu-trigger" type="button" id="showNav" aria-expanded="false" aria-controls="boardNav" aria-label="展开分区导航" data-icon="menu"></button>
+    <a href="#sec-hero" class="brand" aria-label="返回工作台顶部">
+      <img src="/mark.svg" width="40" height="44" alt=""><strong id="company">老板工作台</strong>
+    </a>
+    <nav id="boardNav" aria-label="工作台分区">
+      <a href="#sec-hero" aria-current="location">顶部</a>
+      <a href="#sec-value" title="01　为您做了什么"><span>01</span>为您做了什么</a>
+      <a href="#sec-agenda" title="02　今日议程"><span>02</span>今日议程</a>
+      <a href="#sec-intel" title="03　情报雷达"><span>03</span>情报雷达</a>
+      <a href="#sec-live" title="04　实时神经流"><span>04</span>实时神经流</a>
+      <a href="#sec-gates" title="05　三道闸门"><span>05</span>三道闸门</a>
+      <a href="#sec-metrics" title="06　经营指标"><span>06</span>经营指标</a>
+      <a href="#sec-decide" title="07　决策台"><span>07</span>决策台</a>
+      <a href="#sec-audit" title="08　留痕与能力"><span>08</span>留痕与能力</a>
+    </nav>
+    <div class="console-tools">
+      <button type="button" class="connection" data-open="hubDialog" title="查看本机连接状态" aria-label="查看本机连接状态">
+        <svg class="signal" viewBox="0 0 88 30" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+          <path id="heartbeat" d="M2 15 6 14 9 17 12 15H17L20 12 23 26 26 2 30 19 33 14 37 15H43L47 17 50 11 53 19 55 15H59L61 13 64 21 67 5 70 18 73 15 77 13 80 15H86"/>
+          <use href="#heartbeat" class="signal-head"/>
+        </svg>
+        <i class="dot" id="connectDot"></i><span id="onlineLabel" role="status">正在连接</span>
+      </button>
+      <time id="clockTime" aria-label="本机时间">--:--:--</time>
+      <button class="tool" type="button" id="refreshBtn" aria-label="立即刷新" title="立即刷新" data-icon="refresh"></button>
+      <button class="tool" type="button" id="settingsBtn" aria-expanded="false" aria-label="显示设置" title="显示设置" aria-controls="preferences" data-icon="settings"></button>
     </div>
-    <button class="kbtn icon" id="themeBtn" type="button" title="切换深浅色（T）" aria-label="切换深浅色">
-      <svg class="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.1"/><path d="M8 1.3v1.6M8 13.1v1.6M1.3 8h1.6M13.1 8h1.6M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M3.3 12.7l1.1-1.1M11.6 4.4l1.1-1.1"/></svg>
-      <svg class="i-moon" viewBox="0 0 16 16"><path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8Z"/></svg>
-    </button>
-    <button class="kbtn" id="openPalette" type="button" title="命令面板"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span>命令</span><kbd id="kbdHint">Ctrl K</kbd></button>
-  </div>
-</header>
-
-<!-- 滚动条：只放本机真实数据（已记录的行情 / 情报标题 / 系统状态） -->
-<div class="ticker" id="ticker">
-  <div class="ticker-tag"><i class="dot on"></i><span>LIVE</span></div>
-  <div class="ticker-view"><div class="ticker-track" id="tickerTrack"></div></div>
-</div>
-
-<main>
-  <!-- 主视觉：问候 + 真实状态 + 数据中枢 -->
-  <section class="hero" id="sec-hero">
-    <div class="hero-left">
-      <div class="eyebrow" id="heroEyebrow">本机 AI 经营中枢</div>
-      <h2 class="greet" id="greet">您好</h2>
-      <p class="hero-line" id="heroLine">正在连接本机服务…</p>
-      <div class="stats">
-        <div class="stat card" data-k="msgs"><b data-num="0">0</b><span>本次守护已读消息</span><em id="statMsgsSub">—</em></div>
-        <div class="stat card" data-k="pro"><b data-num="0">0</b><span>筛出的要紧事项</span><em id="statProSub">—</em></div>
-        <div class="stat card" data-k="drafts"><b data-num="0">0</b><span>待您确认的草稿</span><em>对外内容先起草后确认</em></div>
-        <div class="stat card" data-k="agenda"><b data-num="0">0</b><span>今日日程</span><em id="statAgendaSub">—</em></div>
+    <div class="preferences" id="preferences" hidden>
+      <p>工作台样式</p>
+      <div class="view-options" role="group" aria-label="选择工作台样式">
+        <button type="button" data-look="holo" aria-pressed="true"><i data-icon="globe"></i>全息视图</button>
+        <button type="button" data-look="panel" aria-pressed="false"><i data-icon="gauge"></i>仪表视图</button>
       </div>
+      <button type="button" id="themeBtn"><i data-icon="theme"></i><span>切换到浅色</span></button>
+      <button type="button" id="autoTheme"><i data-icon="screen"></i>深浅色跟随系统</button>
+      <button type="button" id="fullscreen"><i data-icon="expand"></i><span>全屏显示</span></button>
+      <button type="button" data-open="hubDialog"><i data-icon="network"></i>数据中枢</button>
+      <button type="button" data-command><i data-icon="command"></i>命令面板</button>
+      <a class="detail-link" href="/details.html#home" hidden><i data-icon="layers"></i>分项查看</a>
+      <button type="button" id="replay"><i data-icon="replay"></i>重播开场自检</button>
     </div>
-    <div class="hero-right card hub-card">
-      <div class="hub-head"><span>数据中枢</span><small id="hubNote">实线 = 已接通 · 虚线 = 待接入</small></div>
-      <div class="hub-stage">
-        <canvas id="globe" class="globe" aria-hidden="true"></canvas>
-        <svg id="hub" class="hub" viewBox="0 0 640 330" role="img" aria-label="数据中枢接通状态"></svg>
+    <i class="read-progress" aria-hidden="true"></i>
+  </header>
+  <div class="connection-error" role="alert" id="syncError" hidden><span>与本机服务的连接中断，重试中…</span><button type="button" id="retry">重新连接</button></div>
+  <main>
+    <section class="overview" id="sec-hero" aria-label="经营指挥舱" tabindex="-1">
+      <div class="projection" aria-hidden="true"></div>
+      <div class="home-top">
+        <div class="greeting">
+          <div class="greet-date"><i data-icon="calendar"></i><time id="clockDate"></time><span id="weekday"></span></div>
+          <h1 id="greet">您好</h1>
+          <div class="hero-actions">
+            <button type="button" class="brief-cta" data-open="briefDialog"><i data-icon="brief"></i>查看今日晨报<i data-icon="right"></i></button>
+            <button type="button" class="panel-command" data-command><i data-icon="command"></i>命令面板</button>
+          </div>
+        </div>
+        <div class="stats" role="group" aria-label="本机实时概览">
+          <a class="stat" data-k="msgs" href="#sec-live">
+            <span><i data-icon="message"></i>本次守护已读消息</span>
+            <strong><b data-num="0">—</b><small>条</small></strong>
+            <em id="statMsgsSub">—</em>
+          </a>
+          <a class="stat" data-k="pro" href="#sec-decide">
+            <span><i data-icon="priority"></i>筛出的要紧事项</span>
+            <strong><b data-num="0">—</b><small>件</small></strong>
+            <em id="statProSub">—</em>
+          </a>
+          <a class="stat" data-k="drafts" href="#sec-decide">
+            <span><i data-icon="draft"></i>待您确认的草稿</span>
+            <strong><b data-num="0">—</b><small>份</small></strong>
+            <em>对外内容先起草后确认</em>
+          </a>
+          <a class="stat" data-k="agenda" href="#sec-agenda">
+            <span><i data-icon="calendar"></i>今日日程</span>
+            <strong><b data-num="0">—</b><small>场</small></strong>
+            <em id="statAgendaSub">—</em>
+          </a>
+        </div>
+        <div class="access">
+          <button type="button" data-open="hubDialog"><i data-icon="shield"></i>本机存储<i data-icon="right"></i></button>
+          <button type="button" id="openPalette" data-command><i data-icon="command"></i>命令面板<i data-icon="right"></i></button>
+        </div>
       </div>
+      <section class="wing agenda-wing" aria-labelledby="agendaHeading">
+        <header class="wing-head"><h2 id="agendaHeading"><i data-icon="calendar"></i>今日日程</h2><a href="#sec-agenda">今日议程<i data-icon="right"></i></a></header>
+        <div id="dailyPreview" class="daily-preview"></div>
+      </section>
+      <section class="wing central-wing" aria-labelledby="globeHeading">
+        <header class="wing-head"><h2 id="globeHeading"><button type="button" data-open="hubDialog" title="查看数据中枢"><i data-icon="network"></i>数据中枢</button></h2><a href="#sec-intel">情报雷达<i data-icon="right"></i></a></header>
+        <div class="world"><canvas id="globe" data-mode="holo" aria-hidden="true" title="左右拖动旋转地球"></canvas></div>
+        <div class="headline-list" id="intelPreview"></div>
+      </section>
+      <section class="wing metrics-wing" aria-labelledby="metricsHeading">
+        <header class="wing-head"><h2 id="metricsHeading"><i data-icon="trend"></i>经营指标</h2><a href="#sec-metrics">经营走势<i data-icon="right"></i></a></header>
+        <div class="metric-preview" id="metricPreview"></div>
+      </section>
+      <nav class="action-bar" aria-label="工作台常用功能">
+        <a href="#sec-agenda"><i data-icon="calendar"></i>今日日程</a>
+        <a href="#todoPanel"><i data-icon="todo"></i>待办</a>
+        <a href="#sec-live"><i data-icon="inbox"></i>微信消息流</a>
+        <a href="#quotesPanel"><i data-icon="trend"></i>行情看板</a>
+        <a href="#sec-intel"><i data-icon="radar"></i>情报雷达</a>
+        <a href="#draftPanel"><i data-icon="draft"></i>待确认草稿</a>
+        <a href="#sec-decide"><i data-icon="bell"></i>要紧事项<b id="priorities" hidden></b></a>
+        <a href="#teamPanel"><i data-icon="team"></i>专家团队</a>
+        <button type="button" data-command><i data-icon="grid"></i>命令面板</button>
+      </nav>
+    </section>
+    <div class="ticker" id="ticker">
+      <div class="ticker-tag"><i class="dot on"></i>实时动态</div>
+      <div class="ticker-view"><div class="ticker-track" id="tickerTrack"></div></div>
+      <button id="pauseTicker" aria-label="暂停滚动" title="暂停滚动" data-icon="pause"></button>
     </div>
-  </section>
-
   <!-- 本机记录 -->
-  <section class="block" id="sec-value">
+  <section class="block" id="sec-value" tabindex="-1" aria-labelledby="sec-value-title">
     <div class="block-head">
-      <h2>为您做了什么 <small>VALUE DELIVERED</small></h2>
+      <h2 id="sec-value-title"><span class="section-number">01</span>为您做了什么</h2>
       <span class="block-hint" id="valueHint">全部来自本机真实计数</span>
     </div>
     <div class="value-grid">
@@ -112,7 +171,7 @@
         </div>
         <div class="vc-grid" id="vGrid"></div>
       </div>
-      <div class="card team-card">
+      <div class="card team-card" id="teamPanel">
         <div class="card-head"><h3 id="teamTitle">您的专家团队</h3><span class="mini" id="teamHint"></span></div>
         <div class="team" id="team"></div>
         <div class="skills" id="skills"></div>
@@ -121,18 +180,18 @@
   </section>
 
   <!-- 今日议程：本机日程与待办（data/agenda.json），只读展示 -->
-  <section class="block" id="sec-agenda">
+  <section class="block" id="sec-agenda" tabindex="-1" aria-labelledby="sec-agenda-title">
     <div class="block-head">
-      <h2>今日议程 <small>AGENDA</small></h2>
-      <span class="block-hint" id="agendaHint">本机日程 · 只读展示 · 记会改期请在 WorkBuddy 说</span>
+      <h2 id="sec-agenda-title"><span class="section-number">02</span>今日议程</h2>
+      <span class="block-hint" id="agendaHint">本机日程 · 只读展示 · 记会改期请在工作助手里说</span>
     </div>
     <div class="agenda-grid">
-      <div class="card day-card">
+      <div class="card day-card" id="dayPanel">
         <div class="card-head"><h3>今日日程</h3><span class="next-up" id="nextUp">—</span></div>
         <div id="dayBody"></div>
         <div class="week" id="weekStrip"></div>
       </div>
-      <div class="card todo-card">
+      <div class="card todo-card" id="todoPanel">
         <div class="card-head"><h3>待办</h3><span class="badge" id="todoCount">0</span></div>
         <div class="todo-sum" id="todoSum"></div>
         <div class="todo-list" id="todoList"></div>
@@ -141,23 +200,23 @@
   </section>
 
   <!-- 情报雷达 -->
-  <section class="block" id="sec-intel">
+  <section class="block" id="sec-intel" tabindex="-1" aria-labelledby="sec-intel-title">
     <div class="block-head">
-      <h2>情报雷达 <small>INTEL RADAR</small></h2>
+      <h2 id="sec-intel-title"><span class="section-number">03</span>情报雷达</h2>
       <span class="block-hint" id="intelHint">公开来源 · 每条带出处与日期 · 不编新闻</span>
     </div>
     <div class="intel-grid">
-      <div class="card news-card">
+      <div class="card news-card" id="newsPanel">
         <div class="card-head">
           <h3>要闻与行业动态</h3>
-          <div class="seg" id="intelTabs" role="tablist">
+          <div class="seg" id="intelTabs" role="group" aria-label="筛选情报">
             <button type="button" data-k="all" class="on">全部</button><button type="button" data-k="news">新闻</button><button type="button" data-k="industry">行业</button>
           </div>
         </div>
         <div class="intel-list" id="intelList"></div>
       </div>
       <div class="intel-side">
-        <div class="card quotes-card">
+        <div class="card quotes-card" id="quotesPanel">
           <div class="card-head"><h3>行情看板</h3><span class="mini" id="quotesHint"></span></div>
           <div class="quotes" id="quotes"></div>
         </div>
@@ -170,9 +229,9 @@
   </section>
 
   <!-- 实时区 -->
-  <section class="block" id="sec-live">
+  <section class="block" id="sec-live" tabindex="-1" aria-labelledby="sec-live-title">
     <div class="block-head">
-      <h2>实时神经流 <small>LIVE SIGNALS</small></h2>
+      <h2 id="sec-live-title"><span class="section-number">04</span>实时神经流</h2>
       <span class="block-hint" id="liveHint">微信只读 · 本机研判 · 不代发</span>
     </div>
     <div class="live-grid">
@@ -181,7 +240,7 @@
           <h3><i class="live-dot" id="liveDot"></i>微信消息流</h3>
           <div class="card-tools">
             <span class="mini" id="streamCount">本页 0 条</span>
-            <button class="tbtn" id="maskBtn" type="button" title="显示/遮罩消息正文（M）">显示正文</button>
+            <button class="tbtn" id="maskBtn" type="button" title="显示或遮罩消息正文">显示正文</button>
           </div>
         </div>
         <div class="stream" id="stream"></div>
@@ -209,9 +268,9 @@
   </section>
 
   <!-- 三道闸门 + 经营指标 -->
-  <section class="block" id="sec-gates">
+  <section class="block" id="sec-gates" tabindex="-1" aria-labelledby="sec-gates-title">
     <div class="block-head">
-      <h2>三道闸门 <small>TRIAGE GATES</small></h2>
+      <h2 id="sec-gates-title"><span class="section-number">05</span>三道闸门</h2>
       <span class="block-hint" id="gateHint">噪声过滤 → 冷却去重 → 价值分级</span>
     </div>
     <div class="card gates-card">
@@ -220,30 +279,30 @@
     </div>
   </section>
 
-  <section class="block" id="sec-metrics">
+  <section class="block" id="sec-metrics" tabindex="-1" aria-labelledby="sec-metrics-title">
     <div class="block-head">
-      <h2>经营指标 <small>KEY METRICS</small></h2>
+      <h2 id="sec-metrics-title"><span class="section-number">06</span>经营指标</h2>
       <span class="block-hint" id="metricsHint"></span>
     </div>
     <div id="metricsWrap"></div>
   </section>
 
   <!-- 决策区 -->
-  <section class="block" id="sec-decide">
+  <section class="block" id="sec-decide" tabindex="-1" aria-labelledby="sec-decide-title">
     <div class="block-head">
-      <h2>决策台 <small>DECISIONS</small></h2>
-      <span class="block-hint">大屏只看不改 · 处理请回 WorkBuddy 对话</span>
+      <h2 id="sec-decide-title"><span class="section-number">07</span>决策台</h2>
+      <span class="block-hint">大屏只看不改 · 处理请回工作助手对话</span>
     </div>
     <div class="grid3">
       <div class="card"><div class="card-head"><h3>要紧事项</h3><span class="badge" id="proCount">0</span></div><div class="list" id="proList"></div></div>
-      <div class="card"><div class="card-head"><h3>待确认草稿</h3><span class="badge" id="draftCount">0</span></div><div class="list" id="draftList"></div></div>
+      <div class="card" id="draftPanel"><div class="card-head"><h3>待确认草稿</h3><span class="badge" id="draftCount">0</span></div><div class="list" id="draftList"></div></div>
       <div class="card brief-card"><div class="card-head"><h3>今日晨报</h3><span class="mini" id="briefAt"></span></div><div id="brief"></div></div>
     </div>
   </section>
 
-  <section class="block" id="sec-audit">
+  <section class="block" id="sec-audit" tabindex="-1" aria-labelledby="sec-audit-title">
     <div class="block-head">
-      <h2>留痕与能力 <small>AUDIT &amp; CAPABILITIES</small></h2>
+      <h2 id="sec-audit-title"><span class="section-number">08</span>留痕与能力</h2>
       <span class="block-hint">起草 → 确认 → 留痕</span>
     </div>
     <div class="grid2">
@@ -251,23 +310,43 @@
       <div class="card"><div class="card-head"><h3>本机能力</h3><span class="mini">都在这台电脑上</span></div><div id="caps"></div></div>
     </div>
   </section>
-</main>
-
-<footer class="foot">
-  <span id="footVer">老板工作台 · 只读视图 · 写操作请回 WorkBuddy 对话（草稿闸门）</span>
-  <span class="foot-links"><span id="footSync">—</span><a href="/health" target="_blank" rel="noopener">健康检查</a><a href="/api/overview" target="_blank" rel="noopener">原始数据</a></span>
-</footer>
-
-<!-- 命令面板 -->
-<div class="palette" id="palette" hidden>
-  <div class="palette-box" role="dialog" aria-modal="true" aria-label="命令面板">
-    <input id="paletteInput" type="text" placeholder="跳转区块、切换遮罩、复制 WorkBuddy 例句…" autocomplete="off" spellcheck="false">
-    <ul id="paletteList"></ul>
-    <div class="palette-foot"><span>↑↓ 选择</span><span>Enter 执行</span><span>Esc 关闭</span></div>
-  </div>
-</div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-
-<script src="/app.js"></script>
+  </main>
+  <footer class="foot">
+    <span id="footVer">老板工作台 · 只读视图 · 写操作请回工作助手对话（草稿闸门）</span>
+    <span class="foot-links"><span id="footSync">—</span><a href="/health" target="_blank" rel="noopener">健康检查</a><a href="/api/overview" target="_blank" rel="noopener">原始数据</a></span>
+    <a class="to-top" href="#sec-hero" aria-label="回到顶部" title="回到顶部" data-icon="up"></a>
+  </footer>
+  <dialog class="board-dialog" id="hubDialog" aria-labelledby="hubTitle">
+    <header><h2 id="hubTitle">数据中枢</h2><button class="tool" type="button" data-close data-icon="close" aria-label="关闭"></button></header>
+    <div class="chips" id="chips">
+      <span class="chip" id="chipWx"><i class="dot"></i><span>微信检测中</span></span>
+      <span class="chip" id="chipUp"><span>守护 —</span></span>
+      <span class="chip" id="chipRules"><span>规则 —</span></span>
+      <span class="chip">只读视图 · 本机存储</span>
+    </div>
+    <p class="hero-line" id="heroLine">正在连接本机服务…</p>
+    <div class="hub-head"><span id="heroEyebrow">本机智能经营中枢</span><small id="hubNote">实线为已接通，虚线为待接入</small></div>
+    <svg id="hub" class="hub" viewBox="0 0 640 330" role="img" aria-label="数据中枢接通状态"></svg>
+  </dialog>
+  <dialog class="board-dialog" id="briefDialog" aria-labelledby="briefDialogTitle">
+    <header><h2 id="briefDialogTitle">今日晨报</h2><button class="tool" type="button" data-close data-icon="close" aria-label="关闭"></button></header>
+    <div id="briefCopy"></div>
+    <button type="button" class="tbtn" data-read hidden>显示本次正文</button>
+    <div class="dialog-actions"><button type="button" data-say="给我今天的晨报"><i data-icon="copy"></i>复制晨报指令</button><a href="#sec-decide">决策台<i data-icon="right"></i></a></div>
+  </dialog>
+  <dialog class="board-dialog" id="itemDialog" aria-labelledby="itemTitle">
+    <header><h2 id="itemTitle"></h2><button class="tool" type="button" data-close data-icon="close" aria-label="关闭"></button></header>
+    <div id="itemBody"></div>
+    <button type="button" class="tbtn" data-read hidden>显示本次正文</button>
+  </dialog>
+  <dialog class="palette" id="palette" aria-label="命令面板" hidden>
+    <div class="palette-box">
+      <input id="paletteInput" type="search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="paletteList" placeholder="跳转区块、切换遮罩、复制工作助手例句…" autocomplete="off" spellcheck="false" aria-label="搜索分区和命令">
+      <ul id="paletteList" role="listbox" aria-label="可用命令"></ul>
+      <div class="palette-foot"><span>↑↓ 选择</span><span>回车执行</span><span>退出键关闭</span></div>
+    </div>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <noscript>请允许浏览器运行脚本后重新打开工作台。</noscript>
 </body>
 </html>

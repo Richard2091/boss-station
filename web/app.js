@@ -1,12 +1,13 @@
 // 老板工作台 · 经营指挥舱（只读大屏）
 // - 只发 GET：/api/overview（15 秒刷新）+ /api/wechat/events（长轮询实时事件）+ /api/team（专家团队，5 分钟一次）
 // - 所有数字都来自本机服务；没有数据就显示“等待接入”，绝不填演示数字
-// - 写操作（确认/放弃草稿等）只在 WorkBuddy 对话里做
+// - 写操作（确认/放弃草稿等）只在工作助手对话里做
 'use strict';
 (() => {
   const $ = (id) => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
-  const RM = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const prefersStill = matchMedia('(prefers-reduced-motion: reduce)');
+  let RM = prefersStill.matches;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (n) => Number(n || 0).toLocaleString('zh-CN');
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -16,13 +17,15 @@
     ov: null, skew: 0, tz: null, startedAt: null,
     seq: 0, seen: new Set(), streamN: 0, sysN: 0,
     chats: new Map(), lags: [],
-    reveal: localStorage.getItem('bw_reveal') === '1',
+    reveal: (()=>{try{return localStorage.getItem('bw_reveal')==='1';}catch{return false;}})(),
     online: null, sig: {}, lastPulse: 0, booting: false,
     team: null, intelTab: 'all', tkAnim: null, tkHover: false,
   };
   const nowS = () => Date.now() / 1000 + S.skew;
   // 以本机服务的时区为准（日程按服务所在电脑的时间记录）；拿不到偏移时用浏览器时区
-  const srvNow = () => { const t = nowS() * 1000; return S.tz == null ? new Date(t) : new Date(t + (S.tz + new Date(t).getTimezoneOffset()) * 60000); };
+  const serverDate = ts => { const t = ts * 1000; return S.tz == null ? new Date(t) : new Date(t + (S.tz + new Date(t).getTimezoneOffset()) * 60000); };
+
+  const srvNow = () => serverDate(nowS());
 
   // 共享渐变 / 滤镜
   // 渐变颜色取主题变量（style 里的 var() 会随深浅色切换自动更新）
@@ -69,8 +72,8 @@
     if (h) return `${h}时${p2(m)}分`;
     return `${m}分${p2(sec % 60)}秒`;
   }
-  const hms = (ts) => { const d = new Date(ts * 1000); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
-  const hm = (ts) => { const d = new Date(ts * 1000); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+  const hms = (ts) => { const d = serverDate(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+  const hm = (ts) => { const d = serverDate(ts); return `${p2(d.getHours())}:${p2(d.getMinutes())}`; };
   function hash(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
   const AV = ['#d8b26a', '#55d6e8', '#9b8cff', '#3ddc97', '#f5a3b5', '#f5b454', '#7cc4ff'];
   const compact = (n) => {
@@ -102,48 +105,44 @@
     catch {
       const ta = document.createElement('textarea');
       ta.value = t; document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); } catch { /* 忽略 */ }
+      let done=false;
+      try { done=document.execCommand('copy'); } catch {}
       ta.remove();
+      if(!done) {
+        cockpit.showItem('手动复制指令',`<p>复制下方文字，粘贴到工作助手对话中。</p><textarea id="manualCopy" readonly>${esc(t)}</textarea>`);
+        $('manualCopy').select();
+        return;
+      }
     }
-    toast(`已复制「${t}」，到 WorkBuddy 对话里粘贴即可`);
+    toast(`已复制「${t}」，到工作助手对话里粘贴即可`);
   }
 
-  // 数字滚动：保留前后缀、小数位与千分位
-  function splitNum(v) {
-    const m = String(v ?? '').match(/^(.*?)(-?\d[\d,]*\.?\d*)(.*)$/);
-    if (!m) return null;
-    const num = parseFloat(m[2].replace(/,/g, ''));
-    if (!Number.isFinite(num)) return null;
-    return { pre: m[1], num, dec: (m[2].split('.')[1] || '').length, comma: m[2].includes(','), suf: m[3] };
-  }
-  function roll(el, value, from = 0) {
-    const p = splitNum(value);
-    if (!p || RM) { el.textContent = value; return; }
-    const f = (x) => {
-      let s = x.toFixed(p.dec);
-      if (p.comma) { const [i, d] = s.split('.'); s = i.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (d ? '.' + d : ''); }
-      return p.pre + s + p.suf;
-    };
-    const t0 = performance.now(), D = 1000;
-    const step = (t) => {
-      const k = Math.min(1, (t - t0) / D), e = 1 - Math.pow(1 - k, 3);
-      el.textContent = f(from + (p.num - from) * e);
-      if (k < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }
-  function countTo(el, n) {
+  // 同一读数若在刷新或整分钟切换时再次出现，不从头播放。
+  const counters = new WeakMap();
+  function countTo(el, value) {
+    const n = Number(value);
+    if (counters.has(el)) {
+      if (value!=null && +el.dataset.num===n && !RM) return;
+      cancelAnimationFrame(counters.get(el));
+      counters.delete(el);
+    }
     const from = Number(el.dataset.num || 0);
+    if(value==null || !Number.isFinite(n)) {
+      el.textContent='—';
+      delete el.dataset.num;
+      return;
+    }
     el.dataset.num = n;
-    if (from === n) { el.textContent = fmt(n); return; }
-    if (RM) { el.textContent = fmt(n); return; }
-    const t0 = performance.now(), D = 900;
-    const step = (t) => {
-      const k = Math.min(1, (t - t0) / D), e = 1 - Math.pow(1 - k, 3);
-      el.textContent = fmt(Math.round(from + (n - from) * e));
-      if (k < 1) requestAnimationFrame(step);
+    if (from===n || RM || !el.isConnected) { el.textContent=fmt(n); return; }
+    const start=performance.now();
+    const update=t=>{
+      const progress=RM ? 1 : Math.max(0,Math.min(1,(t-start)/760));
+      const eased=1-Math.pow(1-progress,3);
+      el.textContent=fmt(Math.round(from+(n-from)*eased));
+      if(progress<1 && el.isConnected) counters.set(el,requestAnimationFrame(update));
+      else counters.delete(el);
     };
-    requestAnimationFrame(step);
+    update(start);
   }
   function sparkPath(vals, w = 100, h = 24, pad = 2) {
     const v = vals.map(Number).filter(Number.isFinite);
@@ -162,6 +161,7 @@
   const IMP_CN = { high: '● 高影响', mid: '值得知道', low: '背景' };
   const TAB_CN = { all: '全部', news: '新闻', industry: '行业' };
   const SKILL_CN = {
+    'boss-station':'工作台总览','boss-knowledge':'知识与报表',
     'boss-draft-confirm': '草稿闸门', 'boss-intel-brief': '每日情报', 'boss-investment-memo': '投资备忘录', 'boss-morning-brief': '董事长晨报',
     'boss-schedule': '日程待办', 'boss-wechat-lookup': '微信查询', 'chamber-trilingual-speech': '三语致辞', 'chamber-weekly-digest': '商会周报',
   };
@@ -172,16 +172,9 @@
     const dir = p > 0 ? 'up' : p < 0 ? 'down' : 'flat';
     return `<em class="${cls} ${dir}">${p > 0 ? '▲' : p < 0 ? '▼' : '■'}${Math.abs(p).toFixed(2)}%</em>`;
   }
-  function hexA(hex, a) {
-    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
-    if (!m) return `rgba(128,128,128,${a})`;
-    const n = parseInt(m[1], 16);
-    return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
-  }
-
-  // ---------------------------------------------------------------- 状态解读
   const metricsEmpty = (m) => !((m?.kpis || []).length || (m?.regions || []).length || Object.keys(m?.trend || {}).length);
   function wxState(w) {
+    if (S.ov?.local_only) return { on:false, cls:'off', text:'微信只读通道未接入', short:'未接入' };
     if (!w) return { on: false, cls: 'off', text: '微信：检测中', short: '检测中' };
     if (w.running && !w.key_invalid) return { on: true, cls: 'on', text: '微信只读 · 运行中', short: '运行中' };
     if (w.key_invalid) return { on: false, cls: 'bad', text: '微信密钥失效', short: '密钥失效' };
@@ -196,29 +189,33 @@
   // ---------------------------------------------------------------- 顶栏 / 时钟
   function tick() {
     const d = srvNow();
-    $('clockTime').innerHTML = `${p2(d.getHours())}:${p2(d.getMinutes())}<small>${p2(d.getSeconds())}</small>`;
-    const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][d.getDay()];
-    $('clockDate').textContent = `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())} ${wk}`;
+    $('clockTime').textContent = [d.getHours(),d.getMinutes(),d.getSeconds()].map(p2).join(':');
+    $('clockDate').textContent = `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日`;
+    $('weekday').textContent = '星期'+'日一二三四五六'[d.getDay()];
     const ov = S.ov;
     if (!ov) return;
     const w = ov.wechat || {};
     const up = w.running && w.started_at ? `守护 ${dur(nowS() - w.started_at)}` : `服务 ${dur(nowS() - ov.started_at)}`;
     $('chipUp').lastElementChild.textContent = up;
-    if (d.getSeconds() === 0) { renderGreeting(ov); renderAgenda(ov); renderHero(ov); }
+    if (S.minute !== Math.floor(nowS()/60)) {
+      S.minute = Math.floor(nowS()/60);
+      renderAgenda(ov);
+      renderHero(ov);
+    }
     moveNow();
   }
 
   function renderTop(ov) {
     const b = ov.brand || {};
     $('company').textContent = b.workbench || b.company || '老板工作台';
-    $('logo').textContent = b.logo || '董';
     document.title = `${b.workbench || b.company || '老板工作台'} · 经营指挥舱`;
     const ws = wxState(ov.wechat);
     $('chipWx').innerHTML = `<i class="dot ${ws.cls}"></i><span>${esc(ws.text)}</span>`;
     $('chipWx').title = ov.wechat?.last_error || ov.wechat?.key_invalid_reason || '';
+    $('chipRules').hidden=ov.local_only;
     $('chipRules').lastElementChild.textContent = `规则 ${ov.hooks || 0} 条`;
-    $('footVer').textContent = `老板工作台 v${ov.version} · 只读视图 · 写操作请回 WorkBuddy 对话（草稿闸门）`;
-    $('heroEyebrow').textContent = `本机 AI 经营中枢 · v${ov.version}`;
+    $('footVer').textContent = `老板工作台 ${ov.version} · 只读视图 · 写操作请回工作助手对话（草稿闸门）`;
+    $('heroEyebrow').textContent = `本机智能经营中枢 · ${ov.version}`;
   }
 
   // ---------------------------------------------------------------- 主视觉
@@ -232,7 +229,8 @@
     const pro = ov.proactive || [], urgent = pro.filter(p => p.priority === 'urgent').length;
     const drafts = (ov.pending_drafts || []).length;
     const parts = [];
-    if (ws.on) parts.push(`<span class="hl-ok">●</span> 微信只读监听运行中，已守护 <b>${dur(nowS() - w.started_at)}</b>`);
+    if (ov.local_only) parts.push('微信只读通道未接入');
+    else if (ws.on) parts.push(`<span class="hl-ok">●</span> 微信只读监听运行中，已守护 <b>${dur(nowS() - w.started_at)}</b>`);
     else if (w.key_invalid) parts.push(`<span class="hl-bad">●</span> 微信密钥已失效，监听暂停`);
     else if (w.configured) parts.push(`<span class="hl-warn">●</span> 微信已配置，但监听没在运行`);
     else parts.push(`<span class="hl-warn">●</span> 微信读取还没配置`);
@@ -252,14 +250,15 @@
     $('heroLine').innerHTML = parts.join('；') + '。';
 
     const st = (k) => document.querySelector(`.stat[data-k="${k}"] b`);
-    countTo(st('msgs'), ws.on ? (w.messages_total || 0) : 0);
+    countTo(st('msgs'),ws.on ? w.messages_total : null);
     countTo(st('pro'), pro.length);
     countTo(st('drafts'), drafts);
-    countTo(st('agenda'), ag.items.length);
-    $('statMsgsSub').textContent = ws.on ? `其中我发出 ${fmt(w.messages_self || 0)} 条` : '微信监听未运行';
+    countTo(st('agenda'),ov.agenda?.error ? null : ag.items.length);
+    cockpit.renderOverview(ov);
+    $('statMsgsSub').textContent = ov.local_only ? '微信只读通道未接入' : ws.on ? `其中我发出 ${fmt(w.messages_self || 0)} 条` : '微信监听未运行';
     const proTot = Math.max(ov.value?.counts?.proactive || 0, ov.funnel_total?.proactive_count || 0);
-    $('statProSub').textContent = urgent ? `${urgent} 件紧急 · 累计 ${fmt(proTot)}` : `累计筛出 ${fmt(proTot)} 件`;
-    $('statAgendaSub').textContent = ag.live ? `进行中 · ${ag.live.title}` : ag.next ? `下一场 ${ag.next.time} · ${ag.next.title}`
+    $('statProSub').textContent = ov.local_only ? (urgent ? `${urgent} 件紧急` : '待您过目') : urgent ? `${urgent} 件紧急 · 累计 ${fmt(proTot)}` : `累计筛出 ${fmt(proTot)} 件`;
+    $('statAgendaSub').textContent = ov.agenda?.error ? '日程读取失败' : ag.live ? `进行中 · ${ag.live.title}` : ag.next ? `下一场 ${ag.next.time} · ${ag.next.title}`
       : ag.items.length ? '今天的安排都结束了' : (ag.todos ? `${ag.todos} 条待办未办` : '说一句就能记进日程');
   }
 
@@ -275,7 +274,7 @@
         { n: '联网情报', on: (it.total || 0) > 0, v: it.total ? `今日 ${it.today_count || 0} 条 · ${(it.quotes || []).length} 项行情` : '暂无简报' },
         { n: '经营数据', on: !empty, v: !empty ? `${(m.kpis || []).length} 项指标` : (ds.length ? `${ds.length} 个源 · 待导入` : '等待接入') },
         { n: '知识库', on: kc > 0, v: kc ? `${fmt(kc)} 条` : '空' },
-        { n: '提醒规则', on: (ov.hooks || 0) > 0, v: `${ov.hooks || 0} 条启用` },
+        { n: '提醒规则', on: (ov.hooks || 0) > 0, v: ov.local_only?'未接入':`${ov.hooks || 0} 条启用` },
       ],
       right: [
         { n: '要紧提醒', on: ws.on, v: `${(ov.proactive || []).length} 件待看` },
@@ -321,7 +320,7 @@
     $('hubNote').textContent = offN ? `${all.length - offN}/${all.length} 已接通 · 虚线 = 待接入` : `${all.length}/${all.length} 全部接通`;
   }
   function pulse(pathId, hot = false, delay = 0) {
-    if (RM || document.hidden) return;
+    if (RM || document.hidden || !$('hubDialog').open) return;
     const svg = $('hub');
     if (!svg.querySelector('#' + pathId)) return;
     const c = document.createElementNS(NS, 'circle');
@@ -349,9 +348,9 @@
   }
   function toggleMask() {
     S.reveal = !S.reveal;
-    localStorage.setItem('bw_reveal', S.reveal ? '1' : '0');
+    try {localStorage.setItem('bw_reveal', S.reveal ? '1' : '0');} catch {}
     applyMask();
-    toast(S.reveal ? '已显示消息正文（按 M 再次遮罩）' : '已遮罩消息正文');
+    toast(S.reveal ? '已显示消息正文（再次点击即可遮罩）' : '已遮罩消息正文');
   }
   const VERDICT = { ignore: '忽略', archived: '归档', proactive: '要紧' };
   const MODE_CN = { encrypted_db_storage: '加密库直读', encrypted: '加密库直读', decrypted: '解密目录', decrypted_dir: '解密目录' };
@@ -363,7 +362,7 @@
     if (e.is_self) tags.push('<span class="tag self">我发出</span>');
     else if (e.verdict) tags.push(`<span class="tag ${esc(e.verdict)}" title="${esc(e.reason)}">${esc(VERDICT[e.verdict] || e.verdict)}</span>`);
     (e.hooks || []).slice(0, 2).forEach(h => tags.push(`<span class="tag hook" title="触发提醒规则">⚡${esc(h)}</span>`));
-    const lag = e.lag_ms != null ? `<span class="lag">${Math.round(e.lag_ms)} ms</span>` : '';
+    const lag = e.lag_ms != null ? `<span class="lag">${Math.round(e.lag_ms)} 毫秒</span>` : '';
     return `<div class="msg ${fresh ? 'new' : ''} v-${esc(e.verdict || 'none')}">
       <span class="t">${hms(e.at)}</span>
       <span class="av ${e.is_group ? 'grp' : ''}" style="background:${col};color:${col}"><span style="color:#0b0d14">${esc(ch)}</span></span>
@@ -390,15 +389,19 @@
     if (ws.on) {
       return `<div class="stream-empty"><div><div class="wave"><i></i><i></i><i></i><i></i><i></i></div>
         <h4>监听中，等待新消息</h4>
-        <p>每 ${fmt(w.interval_ms || 0)} ms 读取一次本机微信数据库（只读）。新消息会实时出现在这里，并标出研判结果。</p>
-        <p>正文默认遮罩，按 <code>M</code> 显示。</p></div></div>`;
+        <p>每 ${fmt(w.interval_ms || 0)} 毫秒读取一次本机微信数据库（只读）。新消息会实时出现在这里，并标出研判结果。</p>
+        <p>正文默认遮罩，点「显示正文」查看。</p></div></div>`;
     }
+    if (ov.local_only) return `<div class="stream-empty"><div>
+      <div class="wave idle"><i></i><i></i><i></i><i></i><i></i></div>
+      <h4>微信只读通道未接入</h4><p>本机版仅展示您确认收录的消息摘要。</p>
+      <a class="inline-route" href="/details.html#feed">查看信息流</a></div></div>`;
     const why = w.key_invalid ? '微信数据库密钥已失效（通常是微信升级或重新登录）。'
       : w.configured ? `监听没在运行${w.last_error ? `：${esc(w.last_error)}` : '。'}`
         : '还没有配置微信只读读取。';
     return `<div class="stream-empty"><div><div class="wave idle"><i></i><i></i><i></i><i></i><i></i></div>
       <h4>${esc(ws.text)}</h4><p>${why}</p>
-      <p>登录电脑版微信后，在 WorkBuddy 里说 <code>重新安装老板工作台</code>，会自动配好；已有数据保留。</p>
+      <p>登录电脑版微信后，在工作助手里说 <code>重新安装老板工作台</code>，会自动配好；已有数据保留。</p>
       ${w.configured ? '<p>日志：<code>data/logs/backend.log</code></p>' : ''}</div></div>`;
   }
   function refreshStreamEmpty() {
@@ -444,6 +447,7 @@
     }
     const rows = st.querySelectorAll('.msg, .sys');
     for (let i = 80; i < rows.length; i++) rows[i].remove();
+    S.streamN=st.querySelectorAll('.msg').length;
     $('streamCount').textContent = `本页 ${fmt(S.streamN)} 条`;
     refreshStreamEmpty();
     renderRadar();
@@ -451,7 +455,7 @@
     if (gotMsg) refreshSoon(gotHot ? 300 : 1500);
   }
   async function pump() {
-    for (;;) {
+    while (S.ov?.local_only === false) {
       try {
         const r = await getJSON(`/api/wechat/events?after=${S.seq}&wait=20`, 30000);
         if (r.available === false) return;
@@ -516,10 +520,10 @@
     const top = [...list].sort((a, b) => (b[1].n - a[1].n) || (b[1].last - a[1].last)).slice(0, 5);
     const mx = Math.max(1, ...top.map(([, c]) => c.n));
     $('radarLegend').innerHTML = top.length ? top.map(([name, c]) => `<li>
-        <span class="n" title="${esc(name)}">${c.hot ? '🔴 ' : ''}${esc(name)}</span>
+        <span class="n" title="${esc(name)}">${c.hot ? '<i class="hot-marker" aria-label="要紧事项"></i>' : ''}${esc(name)}</span>
         <span class="c">${anyN ? `${c.n} 条` : ago(c.last)}</span>
         <span class="bar"><i style="width:${anyN ? Math.max(6, c.n / mx * 100) : Math.max(8, 100 - Math.min(92, (nowS() - c.last) / 864))}%"></i></span>
-      </li>`).join('') : `<li><span class="n" style="color:var(--ink-3)">${on ? '等待会话活动…' : '监听未运行'}</span></li>`;
+      </li>`).join('') : `<li><span class="n" style="color:var(--ink-3)">${on ? '等待会话活动…' : S.ov?.local_only?'未接入':'监听未运行'}</span></li>`;
     $('radarHint').textContent = list.length ? `${list.length} 个会话 · 越靠中心越新` : '近期活跃会话';
   }
 
@@ -528,16 +532,16 @@
     const ov = S.ov;
     if (!ov) return;
     const w = ov.wechat || {}, on = wxState(w).on;
-    const lag = w.last_lag_ms;
-    $('tLag').innerHTML = on && lag != null ? `${fmt(Math.round(lag))}<small>ms</small>` : '—';
+    const lag = w.last_lag_ms, unavailable=ov.local_only?'未接入':'监听未运行';
+    $('tLag').innerHTML = on && lag != null ? `${fmt(Math.round(lag))}<small>毫秒</small>` : '—';
     const sp = sparkPath(S.lags);
     $('tLagSpark').innerHTML = sp ? `<path class="a" d="${sp.a}"/><path class="l" d="${sp.l}"/>` : '';
-    $('tPoll').innerHTML = on ? `${fmt(w.interval_ms || 0)}<small>ms</small>` : '—';
-    $('tPollSub').textContent = on && w.last_poll_at ? `上次读取 ${ago(w.last_poll_at)}` : '监听未运行';
-    $('tHooks').textContent = fmt(w.hooks_fired || 0);
-    $('tHooksSub').textContent = `${ov.hooks || 0} 条规则启用`;
+    $('tPoll').innerHTML = on ? `${fmt(w.interval_ms || 0)}<small>毫秒</small>` : '—';
+    $('tPollSub').textContent = on && w.last_poll_at ? `上次读取 ${ago(w.last_poll_at)}` : unavailable;
+    $('tHooks').textContent = ov.local_only ? '—' : fmt(w.hooks_fired || 0);
+    $('tHooksSub').textContent = ov.local_only ? '未接入' : `${ov.hooks || 0} 条规则启用`;
     $('tChats').textContent = on && w.tracked_chats != null ? fmt(w.tracked_chats) : '—';
-    $('tChatsSub').textContent = on && w.contacts ? `${fmt(w.contacts)} 位联系人` : (on ? '—' : '监听未运行');
+    $('tChatsSub').textContent = on && w.contacts ? `${fmt(w.contacts)} 位联系人` : (on ? '—' : unavailable);
   }
 
   // ---------------------------------------------------------------- 今日议程（本机日程 / 待办，只读）
@@ -608,7 +612,7 @@
         <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="o" cx="60" cy="60" r="56"/><circle class="f" cx="60" cy="60" r="38"/>
           <path class="h" d="M60 60V38"/><path class="h m" d="M60 60h20"/><circle cx="60" cy="60" r="3" style="fill:var(--gold)"/></svg>
         <div><h4>今天没有登记的日程</h4>
-          <p>在 WorkBuddy 说 <q>帮我添加日程</q>，这里就会出现当天的时间轴，冲突会标红。</p>
+          <p>在工作助手里说 <q>帮我添加日程</q>，这里就会出现当天的时间轴，冲突会标红。</p>
           <p>会议纪要发给我，行动项经您点头后转进右边的待办。${ag.week_count ? `未来 7 天已有 <b>${ag.week_count}</b> 场安排。` : ''}</p></div></div>`;
     } else {
       if (allday.length) html += `<div class="allday">${allday.map(x => `<span>全天 · ${esc(x.title)}</span>`).join('')}</div>`;
@@ -643,11 +647,11 @@
       } else rib = null;
       html += `<div class="day-list">${all.map(x => {
         const [st, label] = itemState(x, nm, clashIds.has(x.id));
-        const sub = [x.place, x.people ? `<span class="sens">${esc(x.people)}</span>` : '', x.note ? `<span class="sens">${esc(x.note)}</span>` : ''];
+        const sub = [esc(x.place), x.people ? `<span class="sens">${esc(x.people)}</span>` : '', x.note ? `<span class="sens">${esc(x.note)}</span>` : ''];
         return `<div class="de ${st}">
           <span class="tm">${x.time ? `${esc(x.time)}${x.end ? `<small>–${esc(x.end)}</small>` : ''}` : '全天'}</span>
           <span class="pt"></span>
-          <div style="min-width:0"><div class="ti">${esc(x.title)}</div>${sub.some(Boolean) ? `<div class="sub">${sub.filter(Boolean).map(v => v.startsWith('<') ? v : esc(v)).join(' · ')}</div>` : ''}</div>
+          <div style="min-width:0"><div class="ti">${esc(x.title)}</div>${sub.some(Boolean) ? `<div class="sub">${sub.filter(Boolean).join(' · ')}</div>` : ''}</div>
           <span class="st">${esc(label)}</span></div>`;
       }).join('')}</div>`;
     }
@@ -664,11 +668,11 @@
       const key = ymd(d), list = byDay[key] || [], n = list.length;
       const nm2 = i === 0 ? '今天' : i === 1 ? '明天' : WK[d.getDay()];
       const bars = list.slice(0, 6).map(x => `<i class="${clashIds.has(x.id) ? 'x' : ''}"></i>`).join('');
-      return `<div class="wd ${i === 0 ? 'today' : ''} ${n ? '' : 'zero'}" title="${esc(list.map(x => `${x.time || '全天'} ${x.title}`).join('\n'))}">
+      return `<button type="button" data-day="${key}" class="wd ${i === 0 ? 'today' : ''} ${n ? '' : 'zero'}" title="${esc(list.map(x => `${x.time || '全天'} ${x.title}`).join('\n'))}">
         <div class="wn"><span>${nm2}</span><span>${d.getMonth() + 1}/${d.getDate()}</span></div>
-        <div class="wc">${n}<small>场</small></div><div class="wb">${bars}</div></div>`;
+        <div class="wc">${n}<small>场</small></div><div class="wb">${bars}</div></button>`;
     }).join('');
-    $('agendaHint').textContent = ag.week_count ? `未来 7 天 ${ag.week_count} 场 · 只读展示 · 记会改期请在 WorkBuddy 说` : '本机日程 · 只读展示 · 记会改期请在 WorkBuddy 说';
+    $('agendaHint').textContent = ag.week_count ? `未来 7 天 ${ag.week_count} 场 · 只读展示 · 记会改期请在工作助手里说` : '本机日程 · 只读展示 · 记会改期请在工作助手里说';
 
     // 待办
     const todos = ag.todos || [], today = ag.date;
@@ -689,15 +693,15 @@
         <div><div class="tt">${t.priority === 'high' ? '<span style="color:var(--gold)">★ </span>' : ''}${esc(t.title)}</div>
           <div class="ts">${esc(t.source || '')}${t.created_at ? ` · ${ago(t.created_at)}记下` : ''} · ${esc(t.id)}</div></div>
         <span class="due">${esc(dueTxt(t))}</span></div>`).join('')
-      : `<div class="todo-empty">${emptyIcon}<div>没有待办</div><div class="hint">说 <q>提醒我月底前审完 RKAB 材料</q> 就会记在这里；办完说一声即可划掉</div></div>`;
+      : `<div class="todo-empty">${emptyIcon}<div>没有待办</div><div class="hint">说 <q>提醒我月底前审完 年度工作计划与预算材料</q> 就会记在这里；办完说一声即可划掉</div></div>`;
   }
 
   // ---------------------------------------------------------------- 深浅色
   const THEME_KEY = 'boss_workbench_theme';  // 与旧版工作台同一个键，旧的选择会被沿用
   const mqLight = window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
   const curTheme = () => (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
-  const savedTheme = () => { try { const t = localStorage.getItem(THEME_KEY); return t === 'light' || t === 'dark' ? t : null; } catch { return null; } };
-  function themeTitle() { $('themeBtn').title = curTheme() === 'dark' ? '切换到浅色（T）' : '切换到深色（T）'; }
+  const savedTheme = () => { try { const t = localStorage.getItem(THEME_KEY); return t === 'auto' ? null : (t || 'dark'); } catch { return null; } };
+  function themeTitle() { $('themeBtn').title = curTheme() === 'dark' ? '切换到浅色' : '切换到深色'; }
   function setTheme(t, origin) {
     if (t === curTheme()) { themeTitle(); return; }
     const apply = () => { document.documentElement.setAttribute('data-theme', t); themeTitle(); };
@@ -714,10 +718,10 @@
     const t = curTheme() === 'dark' ? 'light' : 'dark';
     try { localStorage.setItem(THEME_KEY, t); } catch { /* 忽略 */ }
     setTheme(t, origin || $('themeBtn'));
-    toast(t === 'light' ? '已切换到浅色（按 T 切回深色）' : '已切换到深色（按 T 切回浅色）');
+    toast(t === 'light' ? '已切换到浅色' : '已切换到深色');
   }
   function followSystemTheme() {
-    try { localStorage.removeItem(THEME_KEY); } catch { /* 忽略 */ }
+    try { localStorage.setItem(THEME_KEY,'auto'); } catch { /* 忽略 */ }
     setTheme(mqLight && mqLight.matches ? 'light' : 'dark', $('themeBtn'));
     toast('深浅色已改为跟随系统');
   }
@@ -756,7 +760,7 @@
     tr.innerHTML = unit;
     const w1 = tr.scrollWidth || 1, reps = Math.max(1, Math.ceil((view.clientWidth || 1) / w1));
     tr.innerHTML = unit.repeat(reps * 2);
-    if (RM || !tr.animate) return;
+    if (RM || !tr.animate) { tr.innerHTML=unit; return; }
     const dist = w1 * reps, dur = dist / TK_SPEED * 1000;
     S.tkAnim = tr.animate([{ transform: 'translateX(0)' }, { transform: `translateX(-${dist}px)` }], { duration: dur, iterations: Infinity });
     S.tkAnim.currentTime = frac * dur;
@@ -777,6 +781,27 @@
   const later = (fn) => requestAnimationFrame(() => requestAnimationFrame(fn));
   function renderValue(ov) {
     const v = ov.value;
+    if (!v) {
+      // 本机版没有消息计数接口。各项直接取报表快照，不用 0 代替未知数。
+      const a=ov.agenda||{}, i=ov.intel||{}, d=ov.draft_counts||{};
+      const rows=[
+        ['今日日程',a.error?null:agendaToday(ov).items.length,'本机日程 · 只读展示','#sec-agenda'],
+        ['待办',a.todos_open,'未完成待办','#todoPanel'],
+        ['待确认草稿',d.pending,'对外内容先起草后确认','#sec-decide'],
+        ['经营指标',ov.metrics?.kpis?.length,'来自本机数据','#sec-metrics'],
+        ['办结待办',a.todos_done_today,'今日已完成','#todoPanel'],
+        ['情报条目',i.total,'每条带出处与日期','#sec-intel'],
+        ['知识条目',ov.knowledge?.count,'口径 / 制度 / 资料','/details.html#knowledge'],
+        ['留痕记录',ov.audit_count,'每次写操作可追溯','#sec-audit']
+      ];
+      if (!changed('value',rows)) return;
+      $('vSeen').textContent = '—';
+      $('vSeen').nextElementSibling.hidden=true;
+      $('vSub').textContent = '微信只读通道未接入';
+      $('vRing').parentElement.hidden=true;
+      $('vGrid').innerHTML=rows.map(([name,n,note,href])=>`<a class="vc-cell" href="${href}"><span>${name}</span><b>${n==null?'—':fmt(n)}</b><em>${note}</em></a>`).join('');
+      return;
+    }
     if (!v || !changed('value', v)) return;
     const c = v.counts || {};
     countTo($('vSeen'), c.seen || 0);
@@ -814,15 +839,15 @@
     $('teamTitle').textContent = t.team ? `您的${t.team}` : '您的专家团队';
     const upd = t.installed && t.installed_version && t.version && t.installed_version !== t.version;
     $('teamHint').textContent = !ms.length ? '名单读取失败' : t.installed
-      ? `${ms.length} 位专家 · 已在 WorkBuddy 待命${upd ? ` · 可从 v${t.installed_version} 更新到 v${t.version}` : ''}`
-      : `${ms.length} 位专家 · 尚未装进 WorkBuddy`;
+      ? `${ms.length} 位专家 · 已在工作助手待命${upd ? ` · 可从 v${t.installed_version} 更新到 v${t.version}` : ''}`
+      : `${ms.length} 位专家 · 尚未装进 工作助手`;
     const av = (m) => (m.avatar ? `<img src="${esc(m.avatar)}" alt="" loading="lazy">` : `<span class="ph">${esc(Array.from(m.name || '·')[0])}</span>`);
     $('team').innerHTML = ms.map(m => `<div class="mem ${m.role === 'lead' ? 'lead' : ''}" title="${esc(`${m.name} · ${m.title}`)}">${av(m)}
         <div><div class="mn">${esc(m.name)}</div><div class="mt">${esc(m.title)}${m.role === 'lead' ? ` · 统一调度 ${ms.length - 1} 位成员` : ''}</div></div>
         <i class="st ${t.installed ? 'on' : ''}"></i></div>`).join('');
     const sk = t.skills || [], ok = sk.filter(x => x.installed).length;
-    $('skills').innerHTML = sk.length ? `<div class="sk-h">WorkBuddy 技能 <b>${ok}/${sk.length}</b> 已安装${ok < sk.length ? ' · 虚线的在 WorkBuddy 说「重新安装老板工作台」即可补上' : ''}</div>`
-      + sk.map(x => `<span class="${x.installed ? 'ok' : 'no'}" title="${esc(x.name)}">${esc(SKILL_CN[x.name] || x.name)}</span>`).join('') : '';
+    $('skills').innerHTML = sk.length ? `<div class="sk-h">工作助手 技能 <b>${ok}/${sk.length}</b> 已安装${ok < sk.length ? ' · 虚线的在工作助手里说「重新安装老板工作台」即可补上' : ''}</div>`
+      + sk.map(x => `<span class="${x.installed ? 'ok' : 'no'}" title="${esc(SKILL_CN[x.name] || "工作台技能")}">${esc(SKILL_CN[x.name] || "工作台技能")}</span>`).join('') : '';
   }
 
   // ---------------------------------------------------------------- 情报雷达
@@ -846,6 +871,7 @@
     $('intelTabs').querySelectorAll('button[data-k]').forEach(b => {
       const k = b.dataset.k, n = k === 'all' ? all.length : all.filter(x => x.kind === k).length;
       b.classList.toggle('on', k === S.intelTab);
+      b.setAttribute('aria-pressed',String(k===S.intelTab));
       b.textContent = `${TAB_CN[k]}${n ? ` ${n}` : ''}`;
     });
     $('intelList').innerHTML = !it.total ? intelEmptyHTML()
@@ -854,7 +880,7 @@
           const href = /^https?:\/\//i.test(x.url || '') ? x.url : '';
           const tag = href ? 'a' : 'div';
           return `<${tag} class="ii ${esc(x.impact || 'mid')}"${href ? ` href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="打开来源网页"` : ''}>
-            <div class="it2"><span class="sec" style="color:${SECTOR_COL[x.sector] || 'var(--ink-3)'}">${esc(SECTOR_CN[x.sector] || '其他')}</span>${x.brief_date === it.today ? '<span class="fresh">TODAY</span>' : ''}<span class="imp">${IMP_CN[x.impact] || ''}</span><span>${x.kind === 'industry' ? '行业' : '新闻'}</span><span class="src">${esc(x.source)} · ${esc(md(x.published) || md(x.created_at))}</span></div>
+            <div class="it2"><span class="sec" style="color:${SECTOR_COL[x.sector] || 'var(--ink-3)'}">${esc(SECTOR_CN[x.sector] || '其他')}</span>${x.brief_date === it.today ? '<span class="fresh">今日</span>' : ''}<span class="imp">${IMP_CN[x.impact] || ''}</span><span>${x.kind === 'industry' ? '行业' : '新闻'}</span><span class="src">${esc(x.source)} · ${esc(md(x.published) || md(x.created_at))}</span></div>
             <div class="tt">${esc(x.title)}</div>
             ${x.summary ? `<div class="sm">${esc(x.summary)}</div>` : ''}
             ${x.why ? `<div class="why">→ ${esc(x.why)}</div>` : ''}
@@ -901,118 +927,6 @@
     if (S.ov) renderIntel(S.ov);
   });
 
-  // ---------------------------------------------------------------- 画布：主题色
-  const TC = {};
-  function readColors() {
-    const cs = getComputedStyle(document.documentElement), g = (k) => cs.getPropertyValue(k).trim();
-    Object.assign(TC, { gold: g('--gold'), gold2: g('--gold-2'), cyan: g('--cyan'), ink2: g('--ink-2'), bg: g('--bg'),
-      dark: document.documentElement.getAttribute('data-theme') !== 'light', font: g('--font') || 'sans-serif' });
-  }
-
-  // 中枢点阵球
-  function initGlobe() {
-    const cv = $('globe'), stage = cv.parentElement, svg = $('hub'), ctx = cv.getContext('2d');
-    if (!ctx) return () => {};
-    const N = 760, ga = Math.PI * (3 - Math.sqrt(5)), P = [];
-    for (let i = 0; i < N; i++) { const y = 1 - (i + 0.5) / N * 2, r = Math.sqrt(1 - y * y), th = i * ga; P.push([Math.cos(th) * r, y, Math.sin(th) * r]); }
-    let G = null, vis = true, last = 0, raf = 0;
-    function layout() {
-      const sr = stage.getBoundingClientRect(), vr = svg.getBoundingClientRect();
-      if (!sr.width || !vr.width) { G = null; return; }
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      cv.width = Math.round(sr.width * dpr);
-      cv.height = Math.round(sr.height * dpr);
-      const s = Math.min(vr.width / 640, vr.height / 330);
-      const ox = vr.left - sr.left + (vr.width - 640 * s) / 2, oy = vr.top - sr.top + (vr.height - 330 * s) / 2;
-      G = { dpr, cx: (ox + 320 * s) * dpr, cy: (oy + 165 * s) * dpr, R: 53 * s * dpr };
-    }
-    function draw(t) {
-      if (!G) return;
-      const { cx, cy, R, dpr } = G;
-      ctx.clearRect(0, 0, cv.width, cv.height);
-      const l0 = (111 + 24 * Math.sin(t / 7000)) * D2R, p0 = 16 * D2R;
-      const cl = Math.cos(l0), sl = Math.sin(l0), cp = Math.cos(p0), sp = Math.sin(p0);
-      const pr = (v) => { const x = v[0] * cl - v[2] * sl, z = v[2] * cl + v[0] * sl; return [x, v[1] * cp - z * sp, v[1] * sp + z * cp]; };
-      const halo = ctx.createRadialGradient(cx, cy, R * 0.8, cx, cy, R * 1.34);
-      halo.addColorStop(0, hexA(TC.cyan, TC.dark ? 0.24 : 0.16));
-      halo.addColorStop(1, hexA(TC.cyan, 0));
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = halo;
-      ctx.beginPath(); ctx.arc(cx, cy, R * 1.34, 0, 7); ctx.fill();
-      const body = ctx.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
-      body.addColorStop(0, hexA(TC.cyan, TC.dark ? 0.2 : 0.12));
-      body.addColorStop(1, hexA(TC.bg, TC.dark ? 0.88 : 0.7));
-      ctx.fillStyle = body;
-      ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
-      ctx.strokeStyle = hexA(TC.cyan, 0.4); ctx.lineWidth = dpr; ctx.stroke();
-      const ds = Math.max(1, 1.3 * dpr);
-      ctx.fillStyle = TC.cyan;
-      for (const v of P) {
-        const [x, y, z] = pr(v);
-        ctx.globalAlpha = z > 0 ? 0.14 + 0.72 * z : 0.05;
-        ctx.fillRect(cx + x * R - ds / 2, cy - y * R - ds / 2, ds, ds);
-      }
-      ctx.globalAlpha = 1;
-    }
-    function loop(t) {
-      raf = 0;
-      if (!vis || document.hidden) return;
-      if (t - last >= 33) { last = t; draw(t); }
-      raf = requestAnimationFrame(loop);
-    }
-    const kick = () => { if (RM) { draw(0); return; } if (!raf && vis && !document.hidden) raf = requestAnimationFrame(loop); };
-    if ('ResizeObserver' in window) new ResizeObserver(() => { layout(); draw(performance.now()); }).observe(stage);
-    if ('IntersectionObserver' in window) new IntersectionObserver((es) => { vis = es[0].isIntersecting; kick(); }).observe(stage);
-    document.addEventListener('visibilitychange', kick);
-    layout(); kick();
-    return () => draw(performance.now());
-  }
-
-  // ---------------------------------------------------------------- 背景神经网（纯装饰，不含数据）
-  function initNet() {
-    const cv = $('bgNet'), ctx = cv.getContext('2d');
-    if (!ctx) return () => {};
-    let W = 0, H = 0, dpr = 1, P = [], last = 0, raf = 0, mx = -1e4, my = -1e4;
-    function size() {
-      dpr = Math.min(2, window.devicePixelRatio || 1); W = innerWidth; H = innerHeight;
-      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
-      const n = Math.round(Math.max(24, Math.min(78, W * H / 22000)));
-      P = Array.from({ length: n }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, vx: (Math.random() - 0.5) * 0.32, vy: (Math.random() - 0.5) * 0.32, g: i % 3 === 0 }));
-    }
-    function draw(move) {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, W, H);
-      const L = 132, L2 = L * L;
-      if (move) for (const p of P) { p.x += p.vx; p.y += p.vy; if (p.x < 0 || p.x > W) p.vx *= -1; if (p.y < 0 || p.y > H) p.vy *= -1; }
-      ctx.lineWidth = 0.6;
-      for (let i = 0; i < P.length; i++) {
-        const a = P[i];
-        ctx.strokeStyle = a.g ? TC.gold : TC.cyan;
-        for (let j = i + 1; j < P.length; j++) {
-          const b = P[j], dx = a.x - b.x, dy = a.y - b.y, d2 = dx * dx + dy * dy;
-          if (d2 < L2) { ctx.globalAlpha = (1 - Math.sqrt(d2) / L) * 0.32; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
-        }
-        const dx = a.x - mx, dy = a.y - my, d2 = dx * dx + dy * dy;
-        if (d2 < 32400) { ctx.globalAlpha = (1 - Math.sqrt(d2) / 180) * 0.5; ctx.strokeStyle = TC.gold; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(mx, my); ctx.stroke(); }
-      }
-      for (const p of P) { ctx.globalAlpha = 0.75; ctx.fillStyle = p.g ? TC.gold : TC.cyan; ctx.beginPath(); ctx.arc(p.x, p.y, 1.3, 0, 7); ctx.fill(); }
-      ctx.globalAlpha = 1;
-    }
-    function loop(t) {
-      raf = 0;
-      if (document.hidden) return;
-      if (t - last >= 40) { last = t; draw(true); }
-      raf = requestAnimationFrame(loop);
-    }
-    const kick = () => { if (RM) { draw(false); return; } if (!raf && !document.hidden) raf = requestAnimationFrame(loop); };
-    let rt;
-    addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { size(); draw(false); }, 150); });
-    if (!RM) addEventListener('pointermove', (e) => { mx = e.clientX; my = e.clientY; }, { passive: true });
-    document.addEventListener('visibilitychange', kick);
-    size(); kick();
-    return () => draw(false);
-  }
-
   // ---------------------------------------------------------------- 三道闸门
   function renderGates(ov) {
     const f = ov.funnel || {}, tot = ov.funnel_total || {};
@@ -1033,11 +947,12 @@
         <div class="gd">${d}</div></div>`).join('');
     const nodes = $('gates').querySelectorAll('.gate');
     g.forEach(([, n, w], i) => {
-      countTo(nodes[i].querySelector('.gn'), n);
+      if (ov.funnel) countTo(nodes[i].querySelector('.gn'), n);
+      else nodes[i].querySelector('.gn').textContent='—';
       requestAnimationFrame(() => requestAnimationFrame(() => { nodes[i].querySelector('.gb i').style.width = Math.max(n ? 3 : 0, w) + '%'; }));
     });
     const filt = total ? Math.round(((f.ignored_count || 0) + (f.archived_count || 0)) / total * 100) : 0;
-    $('gatesFoot').innerHTML = [
+    $('gatesFoot').innerHTML = !ov.funnel ? '<span>微信只读通道未接入</span><span>只研判、不代发</span>' : [
       f.since ? `自 <b>${hm(f.since)}</b> 起本次守护` : '',
       total ? `过滤及归档 <b>${filt}%</b> 的消息` : '还没有收到需要研判的消息',
       `历史累计筛出要紧事项 <b>${fmt(data.tp)}</b> 件`,
@@ -1047,7 +962,7 @@
   }
 
   // ---------------------------------------------------------------- 经营指标
-  const SERIES_CN = { revenue: '营收', profit: '利润', cost: '成本', cash: '现金流', cashflow: '现金流', orders: '订单', target: '目标', gmv: 'GMV', sales: '销售额', expense: '费用', margin: '毛利', receivable: '应收', collection: '回款' };
+  const SERIES_CN = { revenue: '营收', profit: '利润', cost: '成本', cash: '现金流', cashflow: '现金流', orders: '订单', target: '目标', gmv: '交易总额', sales: '销售额', expense: '费用', margin: '毛利', receivable: '应收', collection: '回款' };
   const LABEL_KEYS = ['months', 'labels', 'periods', 'dates', 'x', 'quarters', 'years'];
   function pickTrend(t) {
     if (!t || typeof t !== 'object') return null;
@@ -1056,10 +971,29 @@
     for (const v of Object.values(t)) if (isSeries(v)) return v;
     return null;
   }
+  // 旧版趋势可单独录入。只保留未被上方报表完整覆盖的序列。
+  function supplementaryTrend(tr, rows) {
+    if (!tr || !rows.length) return tr;
+    const key=LABEL_KEYS.find(k=>Array.isArray(tr[k]));
+    if(!key || !tr[key].length) return tr;
+    const extra=Object.entries(tr).filter(([name,series])=>{
+      if (name===key || !Array.isArray(series)) return false;
+      return !rows.some(row=>{
+        const title=SERIES_CN[name] || name;
+        if(!(row.label||'').includes(title) || !row.periods || series.length!==tr[key].length) return false;
+        return series.every((value,i)=>{
+          const at=row.periods.indexOf(tr[key][i]);
+          return at>=0 && value!=null && Number(value)===row.spark?.[at];
+        });
+      });
+    });
+    return extra.length?{[key]:tr[key],...Object.fromEntries(extra)}:null;
+  }
   function renderMetrics(ov) {
     const m = ov.metrics || {}, ds = ov.data_sources || [];
-    if (!changed('metrics', { m, ds: ds.map(s => s.name + s.kind) })) return;
+    if (!changed('metrics', { m, ds: ds.map(s => s.name + s.kind), knowledge:m.regions?.length?null:ov.knowledge?.count })) return;
     const wrap = $('metricsWrap');
+    const visual = cockpit.visualMetrics(ov);
     if (metricsEmpty(m)) {
       $('metricsHint').textContent = ds.length ? `已登记 ${ds.length} 个数据源，等待导入` : '等待接入业务数据';
       const reg = ds.map(s => `<span class="reg">已登记：${esc(s.name)}（${esc(s.kind)}）</span>`).join('');
@@ -1067,42 +1001,29 @@
         <div class="dock-orb"><svg viewBox="0 0 200 200" aria-hidden="true">
           <circle class="o1" cx="100" cy="100" r="92"/><circle class="o2" cx="100" cy="100" r="72"/>
           <circle class="o3" cx="100" cy="100" r="44"/><path class="plus" d="M100 84v32M84 100h32"/>
-          <circle class="sat" cx="100" cy="28" r="4"><animateTransform attributeName="transform" type="rotate" from="0 100 100" to="360 100 100" dur="12s" repeatCount="indefinite"/></circle>
+          <circle class="sat" cx="100" cy="28" r="4"/>
         </svg></div>
         <div>
           <h3>经营数据尚未接入</h3>
-          <p>工作台<strong>不会编造任何数字</strong>。想看营收、回款、利润时，直接在 WorkBuddy 对话里说要接哪个系统，或把报表发给我：我会登记数据源、导入分析并记住口径，这块大屏随即点亮。</p>
+          <p>工作台<strong>不会编造任何数字</strong>。想看营收、回款、利润时，直接在工作助手对话里说要接哪个系统，或把报表发给我：我会登记数据源、导入分析并记住口径，这块大屏随即点亮。</p>
           <div class="steps">
-            <div class="step"><b>STEP 01</b>在 WorkBuddy 说 <q>接入经营数据</q></div>
-            <div class="step"><b>STEP 02</b>告诉我系统（ERP / 财务 / 销售），或直接发来报表</div>
-            <div class="step"><b>STEP 03</b>自动分析、记住口径，指标与走势出现在这里</div>
+            <div class="step"><b>步骤 01</b>在工作助手里说 <q>接入经营数据</q></div>
+            <div class="step"><b>步骤 02</b>告诉我系统（企业管理系统 / 财务 / 销售），或直接发来报表</div>
+            <div class="step"><b>步骤 03</b>自动分析、记住口径，指标与走势出现在这里</div>
           </div>
-          <div class="fmt">${reg}<span>Excel</span><span>CSV</span><span>PDF</span><span>截图</span><span>ERP</span><span>财务系统</span><span>数据库</span></div>
+          <div class="fmt">${reg}<span>电子表格</span><span>逗号分隔表格</span><span>便携文档</span><span>截图</span><span>企业管理系统</span><span>财务系统</span><span>数据库</span></div>
         </div></div>`;
       return;
     }
     const kpis = m.kpis || [];
     $('metricsHint').textContent = `${kpis.length} 项指标 · 来自本机数据${ds.length ? ` · ${ds.length} 个数据源` : ''}`;
-    const kHTML = kpis.map((k, i) => {
-      const ch = String(k.change ?? '');
-      const dir = k.dir || (ch.startsWith('-') ? 'down' : ch ? 'up' : '');
-      const sp = Array.isArray(k.spark) ? sparkPath(k.spark, 100, 46, 4) : null;
-      return `<div class="card kpi" data-i="${i}">
-        ${sp ? `<svg class="kspark" viewBox="0 0 100 46" preserveAspectRatio="none"><path class="a" d="${sp.a}"/><path class="l" d="${sp.l}"/></svg>` : ''}
-        <div class="label">${esc(k.label)}</div>
-        <div class="value">${esc(k.value)}</div>
-        ${ch ? `<div class="change ${dir}">${dir === 'up' ? '▲' : dir === 'down' ? '▼' : ''} ${esc(ch)}</div>` : ''}
-        ${k.foot ? `<div class="foot">${esc(k.foot)}</div>` : ''}
-      </div>`;
-    }).join('');
-    const tr = pickTrend(m.trend);
+    const tr = supplementaryTrend(pickTrend(m.trend), kpis);
     const regions = (m.regions || []).filter(r => Number.isFinite(parseFloat(String(r.value).replace(/,/g, ''))));
     const parts = [];
     if (tr) parts.push(`<div class="card"><div class="card-head"><h3>经营走势</h3><div class="legend" id="trendLegend"></div></div><div class="chart-wrap" id="trendWrap"></div></div>`);
     if (regions.length) parts.push(`<div class="card"><div class="card-head"><h3>分布</h3><span class="mini">${regions.length} 项</span></div><div class="regions" id="regions"></div></div>`);
-    wrap.innerHTML = `${kpis.length ? `<div class="kpis">${kHTML}</div>` : ''}
-      ${parts.length ? `<div class="metric-row" style="${parts.length === 1 ? 'grid-template-columns:1fr' : ''}">${parts.join('')}</div>` : ''}`;
-    wrap.querySelectorAll('.kpi .value').forEach((el, i) => roll(el, kpis[i].value));
+    wrap.innerHTML = visual + (parts.length ? `<div class="metric-row" style="${parts.length === 1 ? 'grid-template-columns:1fr' : ''}">${parts.join('')}</div>` : '');
+    cockpit.mountMetricGlobe();
     if (tr) renderTrend(tr);
     if (regions.length) renderRegions(regions);
   }
@@ -1183,7 +1104,7 @@
             <span>${esc(p.category || '')}</span><span class="when" title="${esc(p.created_at)}">${ago(p.created_at)}</span></div>
           <div class="ib"><span style="color:var(--ink-2)">${esc(p.conversation)}${p.sender && p.sender !== p.conversation ? ' · ' + esc(p.sender) : ''}：</span><span class="sens">${esc(String(p.content || '').slice(0, 140))}</span></div>
           <div class="ij"><b>研判</b> ${esc(p.judgment || '')}${p.reason ? ' · ' + esc(p.reason) : ''}</div>
-        </div>`).join('') + '<div class="hint">处理请在 WorkBuddy 说 <q>看看要紧事项</q>，我会给出建议回复（只给你复制，不代发）。</div>'
+        </div>`).join('') + '<div class="hint">处理请在工作助手里说 <q>看看要紧事项</q>，我会给出建议回复（只给你复制，不代发）。</div>'
         : `<div class="empty-mini">${emptyIcon}<div>暂无要紧事项</div><div class="hint">${wxState(w).on ? '微信监听在跑：命中合同、回款、安全等关注词会出现在这里' : '微信监听未运行，要紧事项暂时不会更新'}</div></div>`;
     }
     if (changed('drafts', drafts.map(d => [d.id, d.first_line]))) {
@@ -1192,7 +1113,7 @@
           <div class="it"><span class="id">${esc(d.id)}</span><span>发给 ${esc(d.target || '—')}</span><span class="when" title="${esc(d.created_at)}">${ago(d.created_at)}</span></div>
           <div class="ib sens">${esc(d.first_line)}</div>
           ${d.source ? `<div class="ij">来源：${esc(d.source)}</div>` : ''}
-        </div>`).join('') + `<div class="hint">在 WorkBuddy 说 <q>确认 ${esc(drafts[0].id)}</q> 或 <q>放弃 ${esc(drafts[0].id)}</q>；没确认的草稿永远不会发出。</div>`
+        </div>`).join('') + `<div class="hint">在工作助手里说 <q>确认 ${esc(drafts[0].id)}</q> 或 <q>放弃 ${esc(drafts[0].id)}</q>；没确认的草稿永远不会发出。</div>`
         : `<div class="empty-mini">${emptyIcon}<div>暂无待确认草稿</div><div class="hint">说 <q>帮我拟一段回复</q>，草稿会先停在这里等你确认</div></div>`;
     }
     const b = ov.brief || {};
@@ -1207,7 +1128,7 @@
         sec('今日日程', (b.agenda?.schedule || []).length ? `<ul>${b.agenda.schedule.map(x => `<li><b>${esc(x.time || '全天')}</b> ${esc(x.title)}${x.place ? ` <span style="color:var(--ink-3)">· ${esc(x.place)}</span>` : ''}</li>`).join('')}</ul>` : '<div class="muted">今天没有登记的日程</div>'),
         sec('待您确认', pend.length ? `<ul>${pend.map(d => `<li><b>${esc(d.id)}</b> 发给 ${esc(d.target)}：<span class="sens">${esc(d.first_line)}</span></li>`).join('')}</ul>` : '<div class="muted">没有待确认的草稿</div>'),
         sec('经营快照', kp.length ? `<ul>${kp.map(k => `<li><b>${esc(k.label)}</b> ${esc(k.value)} <span style="color:var(--ink-3)">${esc(k.change || '')}</span></li>`).join('')}</ul>` : `<div class="brief-note">经营数据尚未接入：晨报不会编数字，接入后自动带上。</div>`),
-        '<div class="hint">完整晨报：在 WorkBuddy 说 <q>给我今天的晨报</q></div>',
+        '<div class="hint">完整晨报：在工作助手里说 <q>给我今天的晨报</q></div>',
       ].join('');
     }
   }
@@ -1242,10 +1163,10 @@
     const cats = Object.entries(k.categories || {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
     const chips = (arr) => arr.length ? `<div class="cl">${arr.join('')}</div>` : '';
     $('caps').innerHTML = `<div class="caps">
-        <div class="cap"><h4>知识库</h4><div class="cv">${fmt(k.count || 0)}<small>条</small></div>${chips(cats.map(([c, n]) => `<span>${esc(c)} ${n}</span>`)) || '<div class="cl"><span>可让 WorkBuddy 记住口径、制度、资料</span></div>'}</div>
+        <div class="cap"><h4>知识库</h4><div class="cv">${fmt(k.count || 0)}<small>条</small></div>${chips(cats.map(([c, n]) => `<span>${esc(c)} ${n}</span>`)) || '<div class="cl"><span>可让工作助手记住口径、制度、资料</span></div>'}</div>
         <div class="cap"><h4>业务数据源</h4><div class="cv">${ds.length}<small>个</small></div>${chips(ds.slice(0, 6).map(s => `<span>${esc(s.name)}</span>`)) || '<div class="cl"><span>等待接入</span></div>'}</div>
-        <div class="cap"><h4>微信提醒规则</h4><div class="cv">${ov.hooks || 0}<small>条启用</small></div><div class="cl"><span>已触发 ${fmt(w.hooks_fired || 0)} 次</span><span>命中只起草，不代发</span></div></div>
-        <div class="cap"><h4>微信只读</h4><div class="cv" style="font-size:18px">${esc(wxState(w).short)}</div><div class="cl">${w.running ? `<span>${esc(MODE_CN[w.mode] || w.mode || '')}</span><span>${fmt(w.tracked_chats || 0)} 个会话</span>` : '<span>登录电脑版微信后重跑安装即可</span>'}</div></div>
+        <div class="cap"><h4>微信提醒规则</h4><div class="cv">${ov.local_only?'—':`${ov.hooks || 0}<small>条启用</small>`}</div><div class="cl"><span>${ov.local_only?'未接入':`已触发 ${fmt(w.hooks_fired || 0)} 次`}</span><span>命中只起草，不代发</span></div></div>
+        <div class="cap"><h4>微信只读</h4><div class="cv" style="font-size:18px">${esc(wxState(w).short)}</div><div class="cl">${w.running ? `<span>${esc(MODE_CN[w.mode] || w.mode || '')}</span><span>${fmt(w.tracked_chats || 0)} 个会话</span>` : ov.local_only ? '<span>本机版仅展示您确认收录的消息摘要</span>' : '<span>登录电脑版微信后重跑安装即可</span>'}</div></div>
       </div>
       <div class="rules">
         <div>大屏只读，只看不改</div><div>不编数字，无数据先引导接入</div>
@@ -1256,6 +1177,7 @@
 
   // ---------------------------------------------------------------- 刷新
   function setOnline(ok) {
+    cockpit.status(ok);
     if (S.online === ok) return;
     S.online = ok;
     $('liveDot').classList.toggle('on', ok && !!S.ov && wxState(S.ov.wechat).on);
@@ -1270,6 +1192,7 @@
       S.startedAt = ov.started_at;
       const first = !S.ov;
       S.ov = ov;
+      S.minute = Math.floor(nowS()/60);
       renderTop(ov);
       renderHero(ov);
       renderHub(ov);
@@ -1286,15 +1209,16 @@
       refreshStreamEmpty();
       renderRadar();
       $('liveDot').classList.toggle('on', wxState(ov.wechat).on);
-      $('footSync').textContent = `已同步 ${hms(Date.now() / 1000)}`;
-      S.online = true;
-      if (first && !ov.local_only) seedRadar();
+      $('footSync').textContent = `已同步 ${hms(ov.now)}`;
+      setOnline(true);
+      tick();
+      if (first && ov.local_only === false) { seedRadar(); pump(); }
       if (manual) toast('已刷新');
       return ov;
     } catch (e) {
       setOnline(false);
       if (!S.ov) {
-        $('heroLine').innerHTML = '<span class="hl-bad">●</span> 连不上本机服务。请双击桌面「老板工作台」图标，或在 WorkBuddy 说「检查工作台」。';
+        $('heroLine').innerHTML = '<span class="hl-bad">●</span> 连不上本机服务。请双击桌面「老板工作台」图标，或在工作助手里说「检查工作台」。';
       }
       if (manual) toast('刷新失败：本机服务未响应');
       return null;
@@ -1318,7 +1242,7 @@
       ['微信只读通道', ws.on, ws.on ? `${fmt(w.tracked_chats || 0)} 个会话` : ws.short],
       ['联网情报库', (ov.intel?.total || 0) > 0, ov.intel?.total ? `${fmt(ov.intel.total)} 条 · ${(ov.intel.quotes || []).length} 项行情` : '暂无简报'],
       ['专家团队', !!S.team?.installed, S.team?.members?.length ? `${S.team.members.length} 位 · 技能 ${(S.team.skills || []).filter(x => x.installed).length}/${(S.team.skills || []).length}` : '未读取到'],
-      ['提醒规则引擎', (ov.hooks || 0) > 0, `${ov.hooks || 0} 条`],
+      ['提醒规则引擎', (ov.hooks || 0) > 0, ov.local_only?'未接入':`${ov.hooks || 0} 条`],
       ['草稿闸门', true, `${(ov.pending_drafts || []).length} 条待确认`],
       ['今日议程', true, (() => { const a = agendaToday(ov); return a.items.length ? `${a.items.length} 场 · ${a.todos} 待办` : (a.todos ? `${a.todos} 条待办` : '今天无日程'); })()],
       ['经营数据', !metricsEmpty(m), !metricsEmpty(m) ? `${(m.kpis || []).length} 项指标` : (ds.length ? `${ds.length} 个源待导入` : '等待接入')],
@@ -1336,7 +1260,7 @@
       el.removeEventListener('click', finish);
       try { sessionStorage.setItem('bw_booted', '1'); } catch { /* 忽略 */ }
       el.classList.add('out');
-      setTimeout(() => { el.hidden = true; S.booting = false; }, 650);
+      setTimeout(() => { el.hidden = true; S.booting = false; }, RM ? 0 : 340);
       revealAll();
     };
     document.addEventListener('keydown', finish, true);
@@ -1344,45 +1268,43 @@
     const lis = $('bootSteps').children;
     for (let i = 0; i < steps.length && !done; i++) {
       lis[i].classList.add('show');
-      await sleep(240);
+      await sleep(force ? 150 : 50);
       const [, ok, v] = steps[i];
       lis[i].classList.add(ok ? 'ok' : 'pend');
       lis[i].querySelector('.bi').textContent = ok ? '✓' : '○';
       lis[i].querySelector('.bv').textContent = v;
       $('bootBar').style.width = `${(i + 1) / steps.length * 100}%`;
-      await sleep(110);
+      await sleep(force ? 70 : 20);
     }
-    await sleep(force ? 900 : 650);
+    await sleep(force ? 600 : 160);
     finish();
   }
   function revealAll() {
-    const secs = document.querySelectorAll('main > section');
-    if (RM || !('IntersectionObserver' in window)) return;
-    const io = new IntersectionObserver((ents) => ents.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } }), { threshold: .08 });
-    secs.forEach((s, i) => { if (!s.classList.contains('reveal')) { s.classList.add('reveal'); s.style.transitionDelay = `${Math.min(i, 3) * 80}ms`; io.observe(s); } });
+    document.body.classList.add('board-ready');
+    const secs = document.querySelectorAll('main > section.block');
+    if (RM || !('IntersectionObserver' in window) || secs[0]?.classList.contains('reveal')) return;
+    const io = new IntersectionObserver((ents) => ents.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } }), { threshold:.01, rootMargin:'0px 0px 12% 0px' });
+    secs.forEach(s=>{s.classList.add('reveal');io.observe(s);});
   }
 
   // ---------------------------------------------------------------- 交互：光晕 / 倾斜 / 命令面板
   document.addEventListener('pointermove', (e) => {
+    if(RM || e.pointerType==='touch')return;
     const c = e.target.closest && e.target.closest('.card');
     if (!c) return;
     const r = c.getBoundingClientRect();
     c.style.setProperty('--mx', `${e.clientX - r.left}px`);
     c.style.setProperty('--my', `${e.clientY - r.top}px`);
-    if (!RM && c.classList.contains('kpi')) {
-      const rx = ((e.clientY - r.top) / r.height - .5) * -7, ry = ((e.clientX - r.left) / r.width - .5) * 7;
-      c.style.transform = `perspective(700px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-    }
   }, { passive: true });
-  document.addEventListener('pointerout', (e) => {
-    const c = e.target.closest && e.target.closest('.kpi');
-    if (c && !c.contains(e.relatedTarget)) c.style.transform = '';
-  });
 
   const jump = (id) => () => document.getElementById(id)?.scrollIntoView({ behavior: RM ? 'auto' : 'smooth' });
-  const toggleFull = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.(); };
+  const toggleFull = async () => {
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen?.(); }
+    catch { toast('无法切换全屏显示'); }
+  };
   const SAY = ['今天有什么新闻？', '有哪些最新行情？', '商会这周有什么事？', '谁最近给我发过消息？', '今天有什么要紧事？', '帮我添加日程', '这周怎么安排？', '我还有哪些待办？', '帮我拟一段回复', '给我今天的晨报', '接入经营数据', '群里谁提到回款？'];
   const CMDS = [
+    { g: '跳转', t: '顶部', run: jump('sec-hero') },
     { g: '跳转', t: '为您做了什么（本机记录 / 专家团队）', run: jump('sec-value') },
     { g: '跳转', t: '今日议程（日程时间轴 / 待办）', run: jump('sec-agenda') },
     { g: '跳转', t: '情报雷达（要闻 / 行情 / 关注分布）', run: jump('sec-intel') },
@@ -1390,39 +1312,51 @@
     { g: '跳转', t: '三道闸门', run: jump('sec-gates') },
     { g: '跳转', t: '经营指标', run: jump('sec-metrics') },
     { g: '跳转', t: '决策台（要紧事项 / 草稿 / 晨报）', run: jump('sec-decide') },
-    { g: '跳转', t: '审计时间线与本机能力', run: jump('sec-audit') },
-    { g: '视图', t: () => (S.reveal ? '遮罩消息正文' : '显示消息正文'), k: 'M', run: toggleMask },
-    { g: '视图', t: () => (curTheme() === 'dark' ? '切换到浅色' : '切换到深色'), k: 'T', run: () => toggleTheme() },
+    { g: '跳转', t: '留痕与能力（审计时间线 / 本机能力）', run: jump('sec-audit') },
+    { g: '视图', t: () => (S.reveal ? '遮罩消息正文' : '显示消息正文'), run: toggleMask },
+    { g: '视图', t: () => (curTheme() === 'dark' ? '切换到浅色' : '切换到深色'), run: () => toggleTheme() },
     { g: '视图', t: '深浅色跟随系统', run: followSystemTheme },
-    { g: '视图', t: '全屏 / 退出全屏', k: 'F', run: toggleFull },
-    { g: '视图', t: '立即刷新', k: 'R', run: () => refresh(true) },
+    { g: '视图', t: '全屏 / 退出全屏', run: toggleFull },
+    { g: '视图', t: '立即刷新', run: () => refresh(true) },
     { g: '视图', t: '重播开场自检', run: () => boot(true) },
-    ...SAY.map(s => ({ g: '例句', t: `复制到 WorkBuddy：${s}`, run: () => copyText(s) })),
-    { g: '链接', t: '打开健康检查 /health', run: () => window.open('/health', '_blank', 'noopener') },
+    ...SAY.map(s => ({ g: '例句', t: `复制到 工作助手：${s}`, run: () => copyText(s) })),
+    { g: '链接', t: '打开健康检查', run: () => window.open('/health', '_blank', 'noopener') },
   ];
   let pal = { list: [], i: 0 };
   function palRender() {
     const q = $('paletteInput').value.trim().toLowerCase();
     pal.list = CMDS.filter(c => !q || (typeof c.t === 'function' ? c.t() : c.t).toLowerCase().includes(q) || c.g.includes(q));
-    pal.i = Math.min(pal.i, Math.max(0, pal.list.length - 1));
-    $('paletteList').innerHTML = pal.list.map((c, i) => `<li class="${i === pal.i ? 'on' : ''}" data-i="${i}">
-      <span class="pg">${c.g}</span><span>${esc(typeof c.t === 'function' ? c.t() : c.t)}</span>${c.k ? `<kbd class="pk">${c.k}</kbd>` : ''}</li>`).join('') || '<li><span class="pg"></span>没有匹配的命令</li>';
+    pal.i = Math.max(0, Math.min(pal.i, pal.list.length - 1));
+    $('paletteList').innerHTML = pal.list.map((c, i) => `<li role="option" aria-selected="${i===pal.i}" id="option-${i}" class="${i === pal.i ? 'on' : ''}" data-i="${i}">
+      <span class="pg">${c.g}</span><span>${esc(typeof c.t === 'function' ? c.t() : c.t)}</span></li>`).join('') || '<li><span class="pg"></span>没有匹配的命令</li>';
+    if(pal.list.length) $('paletteInput').setAttribute('aria-activedescendant','option-'+pal.i);
+    else $('paletteInput').removeAttribute('aria-activedescendant');
+    $('paletteList').querySelector('.on')?.scrollIntoView({block:'nearest',behavior:'instant'});
   }
-  function palOpen() { $('palette').hidden = false; $('paletteInput').value = ''; pal.i = 0; palRender(); setTimeout(() => $('paletteInput').focus(), 10); }
-  function palClose() { $('palette').hidden = true; }
+  function palOpen() {
+    const d=$('palette');
+    d.hidden=false;
+    $('paletteInput').value='';
+    pal.i=0;
+    palRender();
+    d.showModal();
+    $('paletteInput').focus();
+  }
+  function palClose() { $('palette').close(); $('palette').hidden=true; }
+  $('palette').addEventListener('close',()=>{$('palette').hidden=true;});
   function palRun(i) { const c = pal.list[i]; palClose(); if (c) c.run(); }
-  $('openPalette').addEventListener('click', palOpen);
   $('palette').addEventListener('click', (e) => { if (e.target.id === 'palette') palClose(); const li = e.target.closest('li[data-i]'); if (li) palRun(+li.dataset.i); });
   $('paletteInput').addEventListener('input', () => { pal.i = 0; palRender(); });
   $('paletteInput').addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode===229) return;
     if (e.key === 'ArrowDown') { pal.i = Math.min(pal.list.length - 1, pal.i + 1); palRender(); e.preventDefault(); }
     else if (e.key === 'ArrowUp') { pal.i = Math.max(0, pal.i - 1); palRender(); e.preventDefault(); }
-    else if (e.key === 'Enter') { palRun(pal.i); e.preventDefault(); }
-    else if (e.key === 'Escape') { palClose(); }
+    else if (e.key === 'Enter') { if (pal.list.length) palRun(pal.i); e.preventDefault(); }
+    else if (e.key === 'Escape') { e.preventDefault(); palClose(); }
   });
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('palette').hidden ? palOpen() : palClose(); return; }
-    if (!$('palette').hidden || S.booting || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!document.querySelector('.board-dialog[open]') && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('palette').hidden ? palOpen() : palClose(); return; }
+    if (document.querySelector('dialog[open]') || S.booting || e.ctrlKey || e.metaKey || e.altKey) return;
     if (/input|textarea/i.test(document.activeElement?.tagName || '')) return;
     const k = e.key.toLowerCase();
     if (k === 'm') toggleMask();
@@ -1432,16 +1366,17 @@
   });
   $('themeBtn').addEventListener('click', (e) => toggleTheme(e.currentTarget));
   $('maskBtn').addEventListener('click', toggleMask);
-  if (/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)) $('kbdHint').textContent = '⌘ K';
 
   // ---------------------------------------------------------------- 启动
   applyMask();
-  readColors();
-  const redrawGlobe = initGlobe(), redrawNet = initNet();
-  new MutationObserver(() => { readColors(); redrawGlobe(); redrawNet(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  const tickerEl = $('ticker');
-  tickerEl.addEventListener('mouseenter', () => { S.tkHover = true; S.tkAnim?.pause(); });
-  tickerEl.addEventListener('mouseleave', () => { S.tkHover = false; S.tkAnim?.play(); });
+  const cockpit=window.mountCockpit({state:S,changed,agendaToday,copy:copyText,refresh,follow:followSystemTheme,
+    full:toggleFull,boot,palette:palOpen});
+  prefersStill.addEventListener('change', ev=>{
+    RM=ev.matches;
+    S.sig.ticker='';
+    if (S.ov) renderTicker(S.ov);
+    if (RM) document.querySelectorAll('.reveal').forEach(el=>el.classList.add('in'));
+  });
   let tkRt;
   addEventListener('resize', () => { clearTimeout(tkRt); tkRt = setTimeout(() => { S.sig.ticker = ''; if (S.ov) renderTicker(S.ov); }, 250); });
   tick();
@@ -1451,12 +1386,22 @@
   window.__BW__ = { refresh, boot, state: S, setTheme, toggleTheme };  // 仅供本机调试
 
   (async () => {
-    const wantBoot = !RM && !/[?&]nosplash\b/.test(location.search) && !sessionStorage.getItem('bw_booted');
+    let wantBoot = !RM && !/[?&]nosplash\b/.test(location.search);
+    try { wantBoot = wantBoot && !sessionStorage.getItem('bw_booted'); } catch {}
     if (wantBoot) { $('boot').hidden = false; }
     await Promise.all([refresh(), loadTeam()]);
+    // 来自旧书签的分项页仍能到达，长页的顶部及八个锚点始终留在原页。
+    if(S.ov?.local_only && /^#(feed|agenda|intel|metrics|knowledge|drafts|team|audit)(?:[?]|$)/.test(location.hash)) {
+      location.replace('/details.html'+location.hash);
+      return;
+    }
     if (wantBoot) boot(false); else revealAll();
+    if(location.hash) {
+      const anchor = document.getElementById(location.hash.slice(1));
+      if(anchor) requestAnimationFrame(()=>anchor.scrollIntoView({behavior:'instant'}));
+    }
     setInterval(() => refresh(), 15000);
     setInterval(loadTeam, 300000);
-    if (!S.ov?.local_only) pump();
+
   })();
 })();

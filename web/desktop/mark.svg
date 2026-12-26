@@ -1,11 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52" fill="none">
-  <defs>
-    <linearGradient id="rim" x1="0" y1="0" x2=".85" y2="1"><stop stop-color="#29defc"/><stop offset=".45" stop-color="#148dff"/><stop offset="1" stop-color="#244be1"/></linearGradient>
-    <linearGradient id="cut" x1="0" y1="0" x2=".75" y2="1"><stop stop-color="#c5fbff"/><stop offset=".54" stop-color="#36dfff"/><stop offset="1" stop-color="#1870fa"/></linearGradient>
-    <radialGradient id="core"><stop stop-color="#398bf7"/><stop offset="1" stop-color="#083bb8"/></radialGradient>
-  </defs>
-  <circle cx="26" cy="26" r="22.7" fill="url(#core)"/>
-  <circle cx="26" cy="26" r="23.5" stroke="url(#rim)" stroke-width="4.5" stroke-dasharray="43.22 6" transform="rotate(-22 26 26)"/>
-  <circle cx="26" cy="26" r="18.8" stroke="#aeefff" stroke-opacity=".84" stroke-width="1.2" stroke-dasharray="27 4 3 5.375" transform="rotate(-50 26 26)"/>
-  <path d="m26 9 15 26-15-8-15 8z" fill="white"/><path d="M26 9v18l15 8zM17 35l9-4 9 4-9 6z" fill="url(#cut)"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 48" fill="none">
+  <path d="M22 2 41 13v22L22 46 3 35V13Z" stroke="#53ecf0" fill="#073440" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M22 10 34 17 22 24 10 17Z" fill="#e3fcff"/>
+  <path d="M10 19 21 25.5v13L10 32Z" fill="#56eff2"/>
+  <path d="m34 19-11 6.5v13L34 32Z" fill="#148da9"/>
 </svg>

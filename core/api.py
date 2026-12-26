@@ -16,6 +16,17 @@ if not LOCAL_ONLY:
 
 PORT = 8000
 STARTED_AT = time.time()
+WEB_DESKTOP = WEB / "desktop"
+WEB_SHARED = WEB_DESKTOP if WEB_DESKTOP.is_dir() else WEB
+WEB_FILES = {name: WEB / name for name in ("index.html", "app.js", "styles.css")}
+WEB_FILES.update({name: WEB_SHARED / name for name in (
+    "earth.js", "globe.js", "mark.svg", "atmosphere.js", "instruments.js", "trends.css", "trends.js",
+    "advisors.png", "cockpit.js", "cockpit.css",
+)})
+WEB_DETAILS = {f"details.{ext}": WEB_SHARED / (source if WEB_SHARED == WEB_DESKTOP else f"details.{ext}")
+               for ext, source in (("html", "index.html"), ("js", "app.js"), ("css", "styles.css"))}
+WEB_TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+             ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png"}
 
 
 def _pending(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -191,24 +202,15 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def _file(self, name: str) -> None:
-        # 只允许 web/ 下的白名单静态文件
-        if name in ("", "/", "/index.html"):
-            name = "index.html"
-        name = name.lstrip("/")
-        if "/" in name or ".." in name or "\\" in name or ":" in name:
+        # 源码目录与发行包都使用同一组公开根路径。
+        name = name.removeprefix("/") or "index.html"
+        path = WEB_FILES.get(name)
+        if path is None and LOCAL_ONLY:
+            path = WEB_DETAILS.get(name)
+        if path is None or not path.is_file() or path.resolve() != path:
             self._send(404, {"error": "not found"})
             return
-        if not name.endswith((".html", ".css", ".js", ".svg", ".png", ".ico")):
-            self._send(404, {"error": "not found"})
-            return
-        p = WEB / name
-        if not p.is_file():
-            self._send(404, {"error": "not found"})
-            return
-        ctype = {"html": "text/html; charset=utf-8", "css": "text/css; charset=utf-8",
-                 "js": "application/javascript; charset=utf-8", "svg": "image/svg+xml",
-                 "png": "image/png", "ico": "image/x-icon"}.get(name.rsplit(".", 1)[-1], "application/octet-stream")
-        self._send(200, p.read_bytes(), ctype=ctype)
+        self._send(200, path.read_bytes(), ctype=WEB_TYPES[path.suffix])
 
     def _avatar(self, name: str) -> None:
         # 只给专家头像：/team/<id>.png，id 只允许小写字母、数字、连字符
