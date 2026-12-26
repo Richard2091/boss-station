@@ -21,7 +21,7 @@ WEB_SHARED = WEB_DESKTOP if WEB_DESKTOP.is_dir() else WEB
 WEB_FILES = {name: WEB / name for name in ("index.html", "app.js", "styles.css")}
 WEB_FILES.update({name: WEB_SHARED / name for name in (
     "earth.js", "globe.js", "mark.svg", "atmosphere.js", "instruments.js", "trends.css", "trends.js",
-    "advisors.png", "cockpit.js", "cockpit.css", "frames.css", "photons.png",
+    "advisors.png", "cockpit.js", "cockpit.css", "frames.css", "messages.css", "results.css", "photons.png",
 )})
 WEB_DETAILS = {f"details.{ext}": WEB_SHARED / (source if WEB_SHARED == WEB_DESKTOP else f"details.{ext}")
                for ext, source in (("html", "index.html"), ("js", "app.js"), ("css", "styles.css"))}

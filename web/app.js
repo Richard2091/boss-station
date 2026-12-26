@@ -353,6 +353,40 @@
     toast(S.reveal ? '已显示消息正文（再次点击即可遮罩）' : '已遮罩消息正文');
   }
   const VERDICT = { ignore: '忽略', archived: '归档', proactive: '要紧' };
+  const streamFilter = { stage: '', chat: '' };
+  const stageNames = { received: '收到消息', ignore: '噪声过滤', archived: '归档留查', proactive: '要紧事项', filtered: '过滤及归档' };
+  function applyStreamFilter(resetScroll = false) {
+    const st = $('stream'), { stage, chat } = streamFilter;
+    const active = !!(stage || chat);
+    let count = 0;
+    for (const row of st.querySelectorAll('.msg, .sys')) {
+      const verdict = row.dataset.verdict;
+      const match = !stage || (stage === 'received' ? verdict !== 'self'
+        : stage === 'filtered' ? verdict === 'ignore' || verdict === 'archived' : verdict === stage);
+      row.hidden = verdict == null ? active : !match || !!chat && row.dataset.chat !== chat;
+      if (!row.hidden && verdict != null) count++;
+    }
+    $('streamCount').textContent = active ? '本页匹配 ' + count + ' / ' + S.streamN + ' 条' : '本页 ' + S.streamN + ' 条';
+    let filters = $('streamFilters');
+    if (!filters) {
+      st.insertAdjacentHTML('beforebegin', '<div id="streamFilters"><span role="status"></span><button type="button" class="tbtn">清除筛选</button></div>');
+      filters = $('streamFilters');
+      filters.querySelector('button').onclick = () => {
+        streamFilter.stage = streamFilter.chat = '';
+        applyStreamFilter(true);
+        $('maskBtn').focus({ preventScroll: true });
+      };
+    }
+    filters.hidden = !active;
+    filters.firstElementChild.textContent = [stageNames[stage], chat, active && !count && '本页暂无匹配消息'].filter(Boolean).join(' · ');
+    for (const button of $('gates').querySelectorAll('[data-stage]')) button.setAttribute('aria-pressed', String(button.dataset.stage === stage));
+    for (const button of $('radar').parentElement.querySelectorAll('button[data-chat]')) button.setAttribute('aria-pressed', String(button.dataset.chat === chat));
+    if (resetScroll) st.scrollTop = 0;
+  }
+  function toggleStreamFilter(key, value) {
+    streamFilter[key] = streamFilter[key] === value ? '' : value;
+    applyStreamFilter(true);
+  }
   const MODE_CN = { encrypted_db_storage: '加密库直读', encrypted: '加密库直读', decrypted: '解密目录', decrypted_dir: '解密目录' };
   function msgHTML(e, fresh) {
     const chat = e.chat || '（未知会话）';
@@ -363,7 +397,7 @@
     else if (e.verdict) tags.push(`<span class="tag ${esc(e.verdict)}" title="${esc(e.reason)}">${esc(VERDICT[e.verdict] || e.verdict)}</span>`);
     (e.hooks || []).slice(0, 2).forEach(h => tags.push(`<span class="tag hook" title="触发提醒规则">⚡${esc(h)}</span>`));
     const lag = e.lag_ms != null ? `<span class="lag">${Math.round(e.lag_ms)} 毫秒</span>` : '';
-    return `<div class="msg ${fresh ? 'new' : ''} v-${esc(e.verdict || 'none')}">
+    return `<div class="msg ${fresh ? 'new' : ''} v-${esc(e.verdict || 'none')}" data-chat="${esc(chat)}" data-verdict="${e.is_self ? 'self' : esc(e.verdict || 'none')}">
       <span class="t">${hms(e.at)}</span>
       <span class="av ${e.is_group ? 'grp' : ''}" style="background:${col};color:${col}"><span style="color:#0b0d14">${esc(ch)}</span></span>
       <div class="body">
@@ -448,7 +482,7 @@
     const rows = st.querySelectorAll('.msg, .sys');
     for (let i = 80; i < rows.length; i++) rows[i].remove();
     S.streamN=st.querySelectorAll('.msg').length;
-    $('streamCount').textContent = `本页 ${fmt(S.streamN)} 条`;
+    applyStreamFilter();
     refreshStreamEmpty();
     renderRadar();
     renderTele();
@@ -475,10 +509,8 @@
   function trackChat(e, fresh) {
     const name = e.chat || '（未知会话）';
     const c = S.chats.get(name) || { n: 0, last: 0, grp: !!e.is_group, hot: false, flash: 0 };
-    c.n++;
     c.last = Math.max(c.last, e.at);
     c.grp = !!e.is_group;
-    if (e.verdict === 'proactive') c.hot = true;
     if (fresh) c.flash = Date.now();
     S.chats.set(name, c);
   }
@@ -498,6 +530,11 @@
   function renderRadar() {
     const on = !!S.ov && wxState(S.ov.wechat).on;
     $('radar').classList.toggle('off', !on);
+    for (const c of S.chats.values()) { c.n = 0; c.hot = false; }
+    for (const row of $('stream').querySelectorAll('.msg')) {
+      const c = S.chats.get(row.dataset.chat);
+      if (c) { c.n++; c.hot ||= row.dataset.verdict === 'proactive'; }
+    }
     const list = [...S.chats.entries()].filter(([, c]) => c.last).sort((a, b) => b[1].last - a[1].last).slice(0, 16);
     const box = $('blips');
     const keep = new Set();
@@ -508,23 +545,36 @@
       const r = 14 + 80 * Math.min(1, Math.sqrt(age / 720));     // 越新越靠中心（12 小时外贴边）
       const a = (hash(name) % 360) * Math.PI / 180;
       let el = box.querySelector('#' + id);
-      if (!el) { el = document.createElement('i'); el.id = id; box.appendChild(el); }
-      el.className = `blip ${c.grp ? 'grp' : ''} ${c.hot ? 'hot' : ''} ${Date.now() - c.flash < 1500 ? 'flash' : ''}`;
+      if (!el) { el = document.createElement('button'); el.type = 'button'; el.id = id; box.appendChild(el); }
+      el.className = `blip ${c.grp ? 'grp' : ''} ${c.hot ? 'hot' : ''}`;
+      if (Date.now() - c.flash < 1500 && el.dataset.flash !== String(c.flash)) {
+        el.dataset.flash = String(c.flash);
+        void el.offsetWidth;
+        el.classList.add('flash');
+      }
       el.style.left = (50 + r * Math.cos(a) / 2) + '%';
       el.style.top = (50 + r * Math.sin(a) / 2) + '%';
+      el.dataset.chat = name;
+      el.setAttribute('aria-pressed', String(streamFilter.chat === name));
+      el.onclick = () => toggleStreamFilter('chat', name);
       el.title = `${name} · ${ago(c.last)}`;
     }
     [...box.children].forEach(el => { if (!keep.has(el.id)) el.remove(); });
 
+    const focused = $('radarLegend').contains(document.activeElement) && document.activeElement.dataset.chat;
     const anyN = list.some(([, c]) => c.n);
     const top = [...list].sort((a, b) => (b[1].n - a[1].n) || (b[1].last - a[1].last)).slice(0, 5);
     const mx = Math.max(1, ...top.map(([, c]) => c.n));
-    $('radarLegend').innerHTML = top.length ? top.map(([name, c]) => `<li>
+    $('radarLegend').innerHTML = top.length ? top.map(([name, c]) => `<li><button type="button" data-chat="${esc(name)}" aria-pressed="${streamFilter.chat === name}" class="${Date.now() - c.flash < 1500 ? 'flash' : ''}">
         <span class="n" title="${esc(name)}">${c.hot ? '<i class="hot-marker" aria-label="要紧事项"></i>' : ''}${esc(name)}</span>
         <span class="c">${anyN ? `${c.n} 条` : ago(c.last)}</span>
-        <span class="bar"><i style="width:${anyN ? Math.max(6, c.n / mx * 100) : Math.max(8, 100 - Math.min(92, (nowS() - c.last) / 864))}%"></i></span>
-      </li>`).join('') : `<li><span class="n" style="color:var(--ink-3)">${on ? '等待会话活动…' : S.ov?.local_only?'未接入':'监听未运行'}</span></li>`;
-    $('radarHint').textContent = list.length ? `${list.length} 个会话 · 越靠中心越新` : '近期活跃会话';
+        <span class="bar"><i style="width:${anyN ? c.n / mx * 100 : Math.max(8, 100 - Math.min(92, (nowS() - c.last) / 864))}%"></i></span>
+      </button></li>`).join('') : `<li><span class="n" style="color:var(--ink-3)">${on ? '等待会话活动…' : S.ov?.local_only?'未接入':'监听未运行'}</span></li>`;
+    for (const button of $('radarLegend').querySelectorAll('button')) {
+      button.onclick = () => toggleStreamFilter('chat', button.dataset.chat);
+      if (button.dataset.chat === focused) button.focus({ preventScroll: true });
+    }
+    $('radarHint').textContent = list.length ? `${list.length} 个会话 · ${anyN ? '本页条数' : '最近活跃'} · 越靠中心越新` : '近期活跃会话';
   }
 
   // ---------------------------------------------------------------- 遥测
@@ -767,65 +817,101 @@
     if (S.tkHover) S.tkAnim.pause();
   }
 
-  // 本机记录
-  const VCELLS = [
-    ['filtered', '过滤及归档', () => '已过滤或归档的消息'],
-    ['proactive', '筛出要紧', () => '合同 / 回款 / 安全等关注词'],
-    ['drafts', '起草内容', c => `确认 ${fmt(c.drafts_confirmed)} · 放弃 ${fmt(c.drafts_rejected)} · 从不代发`],
-    ['schedule', '记下日程', () => '冲突自动标红'],
-    ['todos_done', '办结待办', () => '说一声就划掉'],
-    ['intel', '情报条目', c => (c.quotes ? `另跟踪 ${fmt(c.quotes)} 项行情` : '每条带出处与日期')],
-    ['knowledge', '知识条目', () => '口径 / 制度 / 资料'],
-    ['audit', '留痕记录', () => '每次写操作可追溯'],
+  // 累计值取概览。分时统计仅采用有明确日期和数量的记录。
+  const resultTypes = [
+    ['filtered', '过滤归档', /归档消息摘要|过滤消息/, '消息过滤与归档'],
+    ['proactive', '筛出要紧', /主动事项|要紧提醒/, '筛出的关注事项'],
+    ['drafts', '起草内容', /^生成草稿$/, '已生成草稿'],
+    ['schedule', '记下日程', /^记入日程$/, '已登记日程'],
+    ['todos_done', '办结待办', /^完成待办$/, '已完成待办'],
+    ['intel', '情报条目', /^录入情报$/, '已收录情报'],
+    ['knowledge', '知识条目', /^新增公司资料$/, '现有资料，含内置指南'],
+    ['audit', '留痕记录', null, '全部保留的操作记录'],
   ];
-  const later = (fn) => requestAnimationFrame(() => requestAnimationFrame(fn));
+  function resultNumbers(ov, items, counts, period, status, missingDates) {
+    const c = ov.value?.counts || {}, d = ov.draft_counts || {};
+    const drafts = [d.pending,d.confirmed,d.rejected];
+    const known = {
+      drafts: drafts.every(Number.isFinite) ? drafts.reduce((a,b) => a+b,0) : null,
+      schedule: ov.agenda?.total_schedule, intel: ov.intel?.total, knowledge: ov.knowledge?.count,
+      audit: ov.audit_count ?? counts.audit, ...c,
+    };
+    const values = {};
+    for (const [key, , , note] of resultTypes) {
+      let n = known[key], hint = note;
+      if (period !== 'all' || (key === 'todos_done' && n == null)) {
+        n = counts[key] || 0;
+        hint = key === 'knowledge' ? '新增公司资料' : key === 'audit' ? '有日期的操作记录' : '按保留的操作次数';
+        if (key === 'intel') {
+          const additions = items.filter(x => x.key === key).map(x => /^新增 (\d+) 条$/.exec(x.row.detail)?.[1]);
+          n = additions.every(Boolean) ? additions.reduce((sum,x) => sum + Number(x), 0) : null;
+          hint = '按留痕中的新增条数';
+        }
+        if (key === 'filtered' || key === 'proactive') n = null;
+        if (n == null) hint = '无分时统计';
+        if (status && n != null) hint = '仅计已加载记录';
+        if (period !== 'all' && missingDates.has(key)) {
+          n = null;
+          hint = '记录缺少日期';
+        }
+      } else if (n == null) hint = ov.local_only && ['filtered','proactive'].includes(key) ? '微信只读未接入' : '暂无累计统计';
+      values[key] = [n,hint];
+    }
+    return values;
+  }
+  const periods = {today:'今日', week:'近七天', month:'本月', all:'累计'};
+  const results = {period:'all', kind:'audit', rows:[], status:'', source:null};
+  function auditDay(stamp) {
+    const day = /^(\d{4}-\d{2}-\d{2})(?:[ T]|$)/.exec(stamp)?.[1];
+    if (!day) return '';
+    const date = new Date(day + 'T00:00:00Z');
+    return Number.isFinite(+date) && date.toISOString().slice(0,10) === day ? day : '';
+  }
   function renderValue(ov) {
-    const v = ov.value;
-    if (!v) {
-      // 本机版没有消息计数接口。各项直接取报表快照，不用 0 代替未知数。
-      const a=ov.agenda||{}, i=ov.intel||{}, d=ov.draft_counts||{};
-      const rows=[
-        ['今日日程',a.error?null:agendaToday(ov).items.length,'本机日程 · 只读展示','#sec-agenda'],
-        ['待办',a.todos_open,'未完成待办','#todoPanel'],
-        ['待确认草稿',d.pending,'对外内容先起草后确认','#sec-decide'],
-        ['经营指标',ov.metrics?.kpis?.length,'来自本机数据','#sec-metrics'],
-        ['办结待办',a.todos_done_today,'今日已完成','#todoPanel'],
-        ['情报条目',i.total,'每条带出处与日期','#sec-intel'],
-        ['知识条目',ov.knowledge?.count,'口径 / 制度 / 资料','/details.html#knowledge'],
-        ['留痕记录',ov.audit_count,'每次写操作可追溯','#sec-audit']
-      ];
-      if (!changed('value',rows)) return;
-      $('vSeen').textContent = '—';
-      $('vSeen').nextElementSibling.hidden=true;
-      $('vSub').textContent = '微信只读通道未接入';
-      $('vRing').parentElement.hidden=true;
-      $('vGrid').innerHTML=rows.map(([name,n,note,href])=>`<a class="vc-cell" href="${href}"><span>${name}</span><b>${n==null?'—':fmt(n)}</b><em>${note}</em></a>`).join('');
-      return;
+    if (!$('resultRange')) {
+      const grid = $('vGrid');
+      const bar = document.createElement('div');
+      bar.className = 'result-bar';
+      bar.innerHTML = `<div id="resultRange" class="seg" role="group" aria-label="统计时段">${Object.entries(periods).map(([key, label]) =>
+        `<button type="button" data-period="${key}">${label}</button>`).join('')}</div>`;
+      grid.before(bar);
+      bar.prepend($('valueHint'));
+      grid.innerHTML = resultTypes.map(([key, label, , note]) =>
+        `<button type="button" class="vc-cell" data-k="${key}" aria-controls="timeline"><span>${label}</span><b>—</b><em>${note}</em></button>`).join('');
+      $('timeline').insertAdjacentHTML('beforebegin','<div id="auditDistribution"></div>');
+      $('auditHint').setAttribute('aria-live','polite');
+      $('resultRange').onclick = event => {
+        const target = event.target.closest('[data-period]');
+        if (!target) return;
+        results.period = target.dataset.period;
+        renderAudit();
+      };
+      grid.onclick = event => {
+        const target = event.target.closest('[data-k]');
+        if (!target) return;
+        results.kind = results.kind === target.dataset.k ? 'audit' : target.dataset.k;
+        renderAudit();
+      };
     }
-    if (!v || !changed('value', v)) return;
-    const c = v.counts || {};
-    countTo($('vSeen'), c.seen || 0);
-    $('vSub').textContent = c.seen ? '已过滤及归档 ' + fmt(c.filtered || 0) + ' 条' : '暂无已读消息记录';
-    $('valueHint').textContent = `全部来自本机真实计数${v.since ? ` · 自 ${String(v.since).slice(0, 10)} 起` : ''}`;
-
-    const pct = c.seen ? Math.round((c.filtered || 0) / c.seen * 100) : 0;
-    const C = 2 * Math.PI * 52;
-    let ticks = '';
-    for (let i = 0; i < 48; i++) {
-      const a = i / 48 * 2 * Math.PI - Math.PI / 2, r1 = 61, r2 = i % 4 ? 64 : 67;
-      ticks += `<line class="tk2 ${c.seen && i / 48 * 100 < pct ? 'on' : ''}" x1="${(66 + r1 * Math.cos(a)).toFixed(2)}" y1="${(66 + r1 * Math.sin(a)).toFixed(2)}" x2="${(66 + r2 * Math.cos(a)).toFixed(2)}" y2="${(66 + r2 * Math.sin(a)).toFixed(2)}"/>`;
-    }
-    $('vRing').innerHTML = `${ticks}<circle class="spin" cx="66" cy="66" r="43"/><circle class="trk" cx="66" cy="66" r="52"/>
-      <circle class="arc" cx="66" cy="66" r="52" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${C.toFixed(2)}"/>
-      <text class="pv" x="66" y="70" text-anchor="middle">${c.seen ? pct + '%' : '—'}</text><text class="pl" x="66" y="88" text-anchor="middle">过滤及归档</text>`;
-    later(() => { const a = $('vRing').querySelector('.arc'); if (a) a.style.strokeDashoffset = (C * (1 - pct / 100)).toFixed(2); });
-
-    const grid = $('vGrid');
-    if (!grid.children.length) grid.innerHTML = VCELLS.map(([k, label]) => `<div class="vc-cell" data-k="${k}"><span>${label}</span><b>0</b><em></em></div>`).join('');
-    VCELLS.forEach(([k, , sub]) => {
-      const cell = grid.querySelector(`[data-k="${k}"]`);
-      countTo(cell.querySelector('b'), c[k] || 0);
-      cell.querySelector('em').textContent = sub(c);
+    const recent = ov.audit || [], total = ov.audit_count ?? ov.value?.counts?.audit;
+    const source = JSON.stringify([total, recent]);
+    if (source === results.source) return;
+    results.source = source;
+    results.rows = recent;
+    results.status = '';
+    if (total <= recent.length || (total == null && recent.length < 30)) return;
+    results.status = '正在读取完整留痕';
+    getJSON('/api/audit').then(({audit}) => {
+      if (source !== results.source) return;
+      if (!Array.isArray(audit) || audit.length < total) throw Error();
+      results.rows = audit;
+      results.status = '';
+      renderAudit();
+    }).catch(() => {
+      if (source !== results.source) return;
+      results.status = '完整留痕读取失败';
+      results.source = null; // 下一次概览刷新时重试
+      renderAudit();
     });
   }
 
@@ -927,38 +1013,38 @@
     if (S.ov) renderIntel(S.ov);
   });
 
-  // ---------------------------------------------------------------- 三道闸门
+  // ---------------------------------------------------------------- 消息研判
   function renderGates(ov) {
-    const f = ov.funnel || {}, tot = ov.funnel_total || {};
-    const data = { f, tp: Math.max(tot.proactive_count || 0, ov.value?.counts?.proactive || 0) };
-    if (!changed('gates', data)) return;
-    const total = f.total_seen || 0;
-    const pct = (n) => total ? Math.round(n / total * 100) : 0;
-    const g = [
-      ['收到待研判', total, total ? 100 : 0, '他人发来的消息；我本人发出的不研判'],
-      ['噪声过滤', f.ignored_count || 0, pct(f.ignored_count || 0), '寒暄、广告、冷却窗口内的重复'],
-      ['归档留查', f.archived_count || 0, pct(f.archived_count || 0), '无高价值信号，可随时查'],
-      ['要紧事项', f.proactive_count || 0, pct(f.proactive_count || 0), '命中关注词（合同 / 回款 / 安全…），进决策台'],
+    const f = ov.funnel;
+    if (!changed('gates', f || null)) return;
+    const total = f?.total_seen || 0, filtered = (f?.ignored_count || 0) + (f?.archived_count || 0);
+    const pct = n => total ? Math.min(100, Math.max(0, n * 100 / total)) : 0;
+    const rows = [
+      ['received', total, '仅统计他人发来的消息'],
+      ['ignore', f?.ignored_count || 0, '寒暄、广告及重复消息'],
+      ['archived', f?.archived_count || 0, '保留供日后查阅'],
+      ['proactive', f?.proactive_count || 0, '需关注的消息'],
     ];
-    $('gates').innerHTML = g.map(([l, n, w, d], i) => `<div class="gate g${i}">
-        <div class="gl"><span>${l}</span><span>${i && total ? w + '%' : ''}</span></div>
-        <div class="gn" data-num="0">0</div>
-        <div class="gb"><i style="width:0"></i></div>
-        <div class="gd">${d}</div></div>`).join('');
-    const nodes = $('gates').querySelectorAll('.gate');
-    g.forEach(([, n, w], i) => {
-      if (ov.funnel) countTo(nodes[i].querySelector('.gn'), n);
-      else nodes[i].querySelector('.gn').textContent='—';
-      requestAnimationFrame(() => requestAnimationFrame(() => { nodes[i].querySelector('.gb i').style.width = Math.max(n ? 3 : 0, w) + '%'; }));
-    });
-    const filt = total ? Math.round(((f.ignored_count || 0) + (f.archived_count || 0)) / total * 100) : 0;
-    $('gatesFoot').innerHTML = !ov.funnel ? '<span>微信只读通道未接入</span><span>只研判、不代发</span>' : [
-      f.since ? `自 <b>${hm(f.since)}</b> 起本次守护` : '',
-      total ? `过滤及归档 <b>${filt}%</b> 的消息` : '还没有收到需要研判的消息',
-      `历史累计筛出要紧事项 <b>${fmt(data.tp)}</b> 件`,
-      '只研判、不代发',
-    ].filter(Boolean).map(s => `<span>${s}</span>`).join('');
-    $('gateHint').textContent = total ? `本次守护共研判 ${fmt(total)} 条` : '噪声过滤 → 冷却去重 → 价值分级';
+    const gates = $('gates');
+    const focused = gates.contains(document.activeElement) && document.activeElement.dataset.stage;
+    gates.innerHTML = `<button type="button" class="filter-dial" data-stage="filtered" title="过滤与归档条数之和占收到消息的比例" ${f ? '' : 'disabled'}>
+      <svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="55" class="ticks"/>
+        <circle cx="60" cy="60" r="47"/><circle class="rate" cx="60" cy="60" r="47" pathLength="100" stroke-dasharray="${pct(filtered)} 100"/></svg>
+      <strong>${total ? Math.round(pct(filtered)) + '%' : '—'}</strong><span>过滤归档率</span></button>` +
+      rows.map(([key, n, desc], i) => `<button type="button" class="gate g${i}" data-stage="${key}" ${f ? '' : 'disabled'}>
+        <span class="gl"><span>${stageNames[key]}</span><span>${i && total ? Math.round(pct(n)) + '%' : ''}</span></span>
+        <span class="gn">${f ? fmt(n) : '—'}</span><span class="gb"><i style="width:${pct(n)}%"></i></span>
+        <span class="gd">${desc}</span></button>`).join('');
+    for (const button of gates.querySelectorAll('[data-stage]')) {
+      button.onclick = () => toggleStreamFilter('stage', button.dataset.stage);
+      button.setAttribute('aria-pressed', String(streamFilter.stage === button.dataset.stage));
+      if (button.dataset.stage === focused) button.focus({ preventScroll: true });
+    }
+    const since = f?.since ? serverDate(f.since) : null;
+    const period = since ? `自 ${since.getMonth()+1} 月 ${since.getDate()} 日 ${hm(f.since)} 起` : '本次守护';
+    $('gatesFoot').innerHTML = f ? `<span>${period} · 各项占收到消息的比例</span><span>过滤及归档 <b>${fmt(filtered)}</b> 条</span><span>点击统计或会话筛选本页消息</span>`
+      : '<span>微信只读通道未接入</span><span>暂无研判统计</span>';
+    if ($('gateHint')) $('gateHint').textContent = f ? '本次守护 · 只研判、不代发' : '暂无研判统计';
   }
 
   // ---------------------------------------------------------------- 经营指标
@@ -1145,34 +1231,71 @@
     if (/策略|规则|配置/.test(a)) return ['', '⚙'];
     return ['', '•'];
   }
-  function renderAudit(ov) {
-    const a = ov.audit || [];
-    if (!changed('audit', a.map(x => x.id))) return;
-    $('auditHint').textContent = a.length ? `最近 ${a.length} 条` : '';
-    $('timeline').innerHTML = a.length ? a.map(x => {
+  function renderAudit() {
+    const now = srvNow(), today = ymd(now), {period, rows, status} = results;
+    const ov = S.ov;
+    if (!changed('audit', [today, period, results.kind, rows, status, ov.value?.counts, ov.draft_counts, ov.audit_count,
+      ov.agenda?.total_schedule, ov.intel?.total, ov.knowledge?.count, ov.local_only])) return;
+    now.setDate(now.getDate() - 6);
+    const start = {today, week:ymd(now), month:today.slice(0,8) + '01'}[period];
+    const counts = {other:0}, items = [], missingDates = new Set();
+    let undated = 0;
+    for (const row of rows) {
+      const day = auditDay(row.created_at);
+      const key = resultTypes.find(([, , re]) => re?.test(row.action))?.[0] || 'other';
+      if (!day) { undated++; missingDates.add(key); }
+      if (start && (!day || day < start || day > today)) continue;
+      counts[key] = (counts[key] || 0) + 1;
+      items.push({row, key, day});
+    }
+    counts.audit = items.length;
+    if (!counts[results.kind]) results.kind = 'audit';
+    const kind = results.kind;
+    const values = resultNumbers(ov, items, counts, period, status, missingDates);
+    $('valueHint').textContent = [status ? `${status}，时间线仅含最近 ${rows.length} 条` : '选择成果查看对应留痕',
+      undated ? `${undated} 条日期不详${start ? '已排除' : '仅计入累计'}` : ''].filter(Boolean).join(' · ');
+    for (const button of $('resultRange').children) {
+      const pressed = period === button.dataset.period;
+      button.classList.toggle('on', pressed);
+      button.setAttribute('aria-pressed', pressed);
+    }
+    for (const cell of $('vGrid').children) {
+      const key = cell.dataset.k;
+      const [n, hint] = values[key];
+      cell.querySelector('b').textContent = n == null ? '—' : fmt(n);
+      cell.querySelector('em').textContent = hint;
+      cell.disabled = !counts[key];
+      cell.setAttribute('aria-pressed', kind === key);
+    }
+    const groups = [['filtered','消息归档'], ['proactive','主动事项'], ['drafts','生成草稿'], ['schedule','记入日程'],
+      ['todos_done','完成待办'], ['intel','录入情报'], ['knowledge','新增资料'], ['other','其他']].filter(([key]) => counts[key]);
+    $('auditDistribution').innerHTML = groups.length ? '<h4>操作分布</h4>' + groups.map(([key, label]) =>
+      `<div><span>${label}</span><i><b style="width:${counts[key] / items.length * 100}%"></b></i><strong>${fmt(counts[key])} 次</strong></div>`).join('') : '';
+    const visible = kind === 'audit' ? items : items.filter(item => item.key === kind);
+    const label = resultTypes.find(([key]) => key === kind)[1];
+    const limit = 30;
+    $('auditHint').textContent = `${periods[period]} · ${label} ${fmt(visible.length)} 条${visible.length > limit ? '，显示最近 30 条' : ''}`;
+    $('timeline').innerHTML = visible.length ? visible.slice(0,limit).map(({row:x, day}) => {
       const [cls, ic] = auditIcon(x.action || '');
-      return `<li><span class="ic ${cls}">${ic}</span>
-        <div class="ta">${esc(x.action)}<small title="${esc(x.created_at)}">${ago(x.created_at)}</small></div>
-        <div class="td"><span class="sens">${esc(x.detail || '')}</span>${x.actor ? ` · ${esc(x.actor)}` : ''}</div></li>`;
-    }).join('') : `<li style="padding-left:0"><div class="empty-mini">${emptyIcon}<div>还没有留痕记录</div><div class="hint">起草、确认、放弃、登记数据源都会记在这里</div></div></li>`;
+      const clock = /[ T](\d\d:\d\d(?::\d\d)?)/.exec(x.created_at)?.[1];
+      return `<li><span class="ic ${cls}" aria-hidden="true">${ic}</span>
+        <div class="ta">${esc(x.action || '未标明操作')}<small>${day ? [day,clock].filter(Boolean).join(' ') : '日期不详'}</small></div>
+        <div class="td sens">${[x.detail, x.actor].filter(Boolean).map(esc).join(' · ')}</div></li>`;
+    }).join('') : `<li style="padding-left:0"><div class="empty-mini">${emptyIcon}<div>${status || (periods[period] + '暂无操作记录')}</div></div></li>`;
+    $('timeline').scrollTop = 0;
   }
   function renderCaps(ov) {
-    const k = ov.knowledge || {}, ds = ov.data_sources || [], w = ov.wechat || {};
-    const data = { k, ds: ds.map(s => [s.name, s.kind]), hooks: ov.hooks, wx: [wxState(w).short, w.mode, w.tracked_chats] };
-    if (!changed('caps', data)) return;
-    const cats = Object.entries(k.categories || {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
-    const chips = (arr) => arr.length ? `<div class="cl">${arr.join('')}</div>` : '';
-    $('caps').innerHTML = `<div class="caps">
-        <div class="cap"><h4>知识库</h4><div class="cv">${fmt(k.count || 0)}<small>条</small></div>${chips(cats.map(([c, n]) => `<span>${esc(c)} ${n}</span>`)) || '<div class="cl"><span>可让工作助手记住口径、制度、资料</span></div>'}</div>
-        <div class="cap"><h4>业务数据源</h4><div class="cv">${ds.length}<small>个</small></div>${chips(ds.slice(0, 6).map(s => `<span>${esc(s.name)}</span>`)) || '<div class="cl"><span>等待接入</span></div>'}</div>
-        <div class="cap"><h4>微信提醒规则</h4><div class="cv">${ov.local_only?'—':`${ov.hooks || 0}<small>条启用</small>`}</div><div class="cl"><span>${ov.local_only?'未接入':`已触发 ${fmt(w.hooks_fired || 0)} 次`}</span><span>命中只起草，不代发</span></div></div>
-        <div class="cap"><h4>微信只读</h4><div class="cv" style="font-size:18px">${esc(wxState(w).short)}</div><div class="cl">${w.running ? `<span>${esc(MODE_CN[w.mode] || w.mode || '')}</span><span>${fmt(w.tracked_chats || 0)} 个会话</span>` : ov.local_only ? '<span>本机版仅展示您确认收录的消息摘要</span>' : '<span>登录电脑版微信后重跑安装即可</span>'}</div></div>
-      </div>
-      <div class="rules">
-        <div>大屏只读，只看不改</div><div>不编数字，无数据先引导接入</div>
-        <div>对外内容先起草、后确认</div><div>微信只读，从不代发</div>
-        <div>数据存本机，无云端数据库</div><div>每次写操作都留痕</div>
-      </div>`;
+    const wx = wxState(ov.wechat), docs = ov.knowledge?.count, sources = ov.data_sources?.length;
+    const states = [
+      ['知识库', docs == null ? '未知' : docs ? '已收录' : '暂无资料', docs == null ? '' : fmt(docs) + ' 条资料', docs > 0],
+      ['业务数据源', sources == null ? '未知' : sources ? '已登记' : '待接入', sources == null ? '' : fmt(sources) + ' 个来源', sources > 0],
+      ['微信提醒规则', ov.local_only ? '未接入' : ov.hooks == null ? '未知' : ov.hooks ? '已启用' : '未启用', ov.local_only || ov.hooks == null ? '' : fmt(ov.hooks) + ' 条启用', !ov.local_only && ov.hooks > 0],
+      ['微信只读', wx.short, wx.on && ov.wechat.tracked_chats != null ? fmt(ov.wechat.tracked_chats) + ' 个会话' : '', wx.on],
+    ];
+    if (!changed('caps', states)) return;
+    $('caps').innerHTML = '<div class="caps">' + states.map(([name, state, note, on]) =>
+      `<div class="cap${on ? ' available' : ''}"><h4>${name}</h4><div class="cv">${esc(state)}<small>${esc(note)}</small></div></div>`).join('') +
+      '</div><div class="rules"><div>看板只读</div><div>对外草稿需确认</div><div>微信不代发</div><div>操作留痕保存在本机</div></div>';
   }
 
   // ---------------------------------------------------------------- 刷新
@@ -1301,14 +1424,13 @@
   const SAY = ['今天有什么新闻？', '有哪些最新行情？', '商会这周有什么事？', '谁最近给我发过消息？', '今天有什么要紧事？', '帮我添加日程', '这周怎么安排？', '我还有哪些待办？', '帮我拟一段回复', '给我今天的晨报', '接入经营数据', '群里谁提到回款？'];
   const CMDS = [
     { g: '跳转', t: '今日总览', run: jump('sec-hero') },
-    { g: '跳转', t: '为您做了什么（本机记录 / 专家团队）', run: jump('sec-value') },
+    { g: '跳转', t: '专家团队', run: jump('teamPanel') },
     { g: '跳转', t: '今日议程（日程时间轴 / 待办）', run: jump('sec-agenda') },
     { g: '跳转', t: '情报雷达（要闻 / 行情 / 关注分布）', run: jump('sec-intel') },
-    { g: '跳转', t: '实时神经流（微信消息 / 雷达 / 遥测）', run: jump('sec-live') },
-    { g: '跳转', t: '三道闸门', run: jump('sec-gates') },
+    { g: '跳转', t: '消息中枢（微信消息 / 筛选 / 会话雷达）', run: jump('sec-live') },
     { g: '跳转', t: '经营指标', run: jump('sec-metrics') },
     { g: '跳转', t: '决策台（要紧事项 / 草稿 / 晨报）', run: jump('sec-decide') },
-    { g: '跳转', t: '留痕与能力（审计时间线 / 本机能力）', run: jump('sec-audit') },
+    { g: '跳转', t: '工作留痕（工作成果 / 审计时间线 / 本机能力）', run: jump('sec-audit') },
     { g: '视图', t: () => (S.reveal ? '遮罩消息正文' : '显示消息正文'), run: toggleMask },
     { g: '视图', t: () => (curTheme() === 'dark' ? '切换到浅色' : '切换到深色'), run: () => toggleTheme() },
     { g: '视图', t: '深浅色跟随系统', run: followSystemTheme },

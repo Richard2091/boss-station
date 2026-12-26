@@ -94,6 +94,45 @@
     function dismissMenus() { toggleSettings(false); }
     if ('scrollRestoration' in history) history.scrollRestoration='manual';
     const main = document.querySelector('main');
+    const turn = $('turnScreen');
+    const twoScreens = () => main.scrollHeight > main.clientHeight * 1.5;
+    function syncTurn() {
+      turn.hidden = !twoScreens();
+      const label = main.scrollTop > main.clientHeight / 2 ? '上一屏' : '下一屏';
+      if (turn.textContent !== label) turn.textContent = label;
+    }
+    function flip(down) {
+      main.scrollTo({top:down ? main.clientHeight : 0, behavior:motion.matches?'instant':'smooth'});
+    }
+    turn.onclick = () => flip(main.scrollTop < main.clientHeight / 2);
+    main.addEventListener('scroll', syncTurn, {passive:true});
+    let lastWheel = 0;
+    main.addEventListener('wheel', e=>{
+      if (!twoScreens() || e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const down = e.deltaY > 0;
+      for (let el=e.target; el && el!==main; el=el.parentElement) {
+        if (el.scrollHeight <= el.clientHeight+1 || !/auto|scroll/.test(getComputedStyle(el).overflowY)) continue;
+        if (down ? el.scrollTop+el.clientHeight < el.scrollHeight-1 : el.scrollTop>1) return;
+      }
+      e.preventDefault();
+      const now = performance.now();
+      if (now-lastWheel > 160 || !lastWheel) flip(down);
+      lastWheel = now;
+    }, {passive:false});
+    main.addEventListener('click', e=>{
+      if (!twoScreens()) return;
+      if (e.target.closest('#blips button,#radarLegend button')) flip(false);
+      if (e.target.closest('#vGrid button:enabled')) flip(true);
+    });
+    const screenObserver = new ResizeObserver(syncTurn);
+    screenObserver.observe(main);
+    sections.forEach(section=>screenObserver.observe(section));
+    document.addEventListener('keydown', e=>{
+      if (!twoScreens() || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey ||
+          document.querySelector('dialog[open]') || !['PageUp','PageDown'].includes(e.key)) return;
+      e.preventDefault();
+      flip(e.key==='PageDown');
+    });
     const cursor = document.createElement('span');
     cursor.className='nav-light';
     cursor.setAttribute('aria-hidden','true');
@@ -114,7 +153,7 @@
       if(start?.width) {
         const end = cursor.getBoundingClientRect();
         const dx = start.left + (start.width-end.width)/2 - end.left;
-        if(Math.sign(index-4)!==Math.sign(previous-4)) {
+        if(Math.sign(index-3)!==Math.sign(previous-3)) {
           cursor.animate([{opacity:0,transform:'scaleX(.1)'},{opacity:1,transform:'none'}],{duration:320,easing:'ease-out'});
         } else cursor.animate([{transform:'translateX('+dx+'px) scaleX('+(start.width/end.width)+')'},
           {transform:'translateX('+dx*.32+'px) scaleX(1.45)',offset:.38},
@@ -133,6 +172,7 @@
       if(target && target!==page && page.contains(target)) {
         main.scrollTop=target.getBoundingClientRect().top-main.getBoundingClientRect().top-12;
       }
+      syncTurn();
       if(navigate) page.focus({preventScroll:true});
       if(changed) {
         entrance?.cancel();
@@ -276,8 +316,7 @@
           el.insertAdjacentHTML('beforeend',gauge(marks,el.querySelector('[data-icon]').dataset.icon));
         });
       }
-      $('priorities').hidden=!counts[1];
-      $('priorities').textContent=counts[1];
+
       const rows=ov.metrics?.kpis||[];
       if(changed('overviewTrends',[rows,ov.agenda?.date])) {
         $('metricPreview').innerHTML=window.BossTrends.overview(rows,{
@@ -287,12 +326,13 @@
       }
       if(ov.local_only && !document.querySelector('.section-action')) {
         const details = {
-          'sec-value':['team','专家团队'], 'sec-agenda':['agenda','日程待办'], 'sec-intel':['intel','全部情报'],
+          'sec-agenda':['agenda','日程待办'], 'sec-intel':['intel','全部情报'],
           'sec-live':['feed','信息流'], 'sec-metrics':['metrics','经营分析'], 'sec-decide':['drafts','草稿决策'],
           'sec-audit':['audit','操作记录']
         };
         for (const [id,[page,title]] of Object.entries(details))
           $(id).querySelector('.block-head').insertAdjacentHTML('beforeend',`<a class="section-action" href="/details.html#${page}">${title}${icon('right')}</a>`);
+        $('teamPanel').querySelector('.card-head').insertAdjacentHTML('beforeend','<a class="section-action" href="/details.html#team">团队详情'+icon('right')+'</a>');
         $('caps').insertAdjacentHTML('afterend','<a class="section-action" href="/details.html#knowledge">公司知识库'+icon('right')+'</a>');
       }
     }

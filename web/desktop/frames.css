@@ -1,4 +1,4 @@
-/* 总览和八个业务分区共用同一套光学边框。颜色只在内容区内生效。 */
+/* 总览和各业务分区共用同一套光学边框。颜色只在内容区内生效。 */
 main > .block, .overview > :is(.home-top, .wing, .projection) {
   --ink: #edf6ff;
   --ink-2: #c0daf6;

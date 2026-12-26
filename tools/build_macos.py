@@ -27,7 +27,7 @@ RUNTIMES = {
 }
 CORE = "__init__ agenda api chamber cli desktop intel library store".split()
 WEB_HOME = "index.html app.js styles.css".split()
-WEB_SHARED = "earth.js globe.js mark.svg atmosphere.js instruments.js trends.css trends.js advisors.png cockpit.js cockpit.css frames.css photons.png".split()
+WEB_SHARED = "earth.js globe.js mark.svg atmosphere.js instruments.js trends.css trends.js advisors.png cockpit.js cockpit.css frames.css messages.css results.css photons.png".split()
 WEB_DETAILS = {"index.html": "details.html", "app.js": "details.js", "styles.css": "details.css"}
 SKILLS = ("boss-station boss-knowledge boss-draft-confirm boss-intel-brief boss-investment-memo "
           "boss-morning-brief boss-schedule chamber-trilingual-speech chamber-weekly-digest").split()

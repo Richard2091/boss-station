@@ -194,8 +194,8 @@ class Dashboard:
              if "/api/wechat/" in r.url else None)
         p.route("**/*", self.local_request)
         find = p.locator
-        sections = ["hero", "value", "agenda", "intel", "live", "gates", "metrics", "decide", "audit"]
-        titles = ["为您做了什么", "今日议程", "情报雷达", "实时神经流", "三道闸门", "经营指标", "决策台", "留痕与能力"]
+        sections = ["hero", "agenda", "intel", "live", "decide", "metrics", "audit"]
+        titles = ["今日议程", "情报雷达", "消息中枢", "决策台", "经营指标", "工作留痕"]
 
         def open_board():
             p.goto(self.origin + "/", wait_until="load")
@@ -222,7 +222,7 @@ class Dashboard:
             sizes = p.evaluate("""() => {
                 const rect=sel=>document.querySelector(sel)?.getBoundingClientRect();
                 const actual=document.documentElement;
-                const globe=rect('#globe'), bar=rect('.action-bar');
+                const globe=rect('#globe'), bar=rect('.stats');
                 const mini=rect('.boss-trends__minis'), chart=rect('.metric-preview .boss-trends__chart');
                 const nav=rect('#boardNav');
                 const visible=[...document.querySelectorAll('#boardNav a')].filter(el=>{
@@ -231,7 +231,7 @@ class Dashboard:
                         b.top>=0 && b.bottom<=innerHeight+1 &&
                         el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
                 });
-                const buttons=[...document.querySelectorAll('#boardNav a, .action-bar a, .action-bar button, .calendar-line button, .stat>span:first-child')];
+                const buttons=[...document.querySelectorAll('#boardNav a, .experts-link, .calendar-line button, .stat>span:first-child')];
                 const overflow=buttons.filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1);
                 return [actual.scrollWidth,actual.scrollHeight,globe.width,globe.height,visible.length,
                     bar.bottom,mini&&chart?mini.top-chart.bottom:null,nav.top,
@@ -240,10 +240,26 @@ class Dashboard:
             sw, sh, gw, gh, visible, bottom, gap, nav_top, overflow, plot = sizes
             check(sw <= width+1 and sh <= height+1, f"主入口{view} {width} 滚动范围异常 {sizes}")
             check(min(gw, gh) > 120, f"主入口画布尺寸错误 {sizes}")
-            check(visible == 9 and nav_top > height * .7, f"主入口{view} {width} 导航显示状态错误")
+            check(visible == 7 and nav_top > height * .7, f"主入口{view} {width} 导航显示状态错误")
             if width >= 1200:
                 check(bottom <= nav_top+1, f"桌面首页被底栏遮挡 {sizes}")
             check(not overflow, f"主入口{view} {width} 操作或标签溢出 {overflow}")
+            for key in sections[1:] + ["hero"]:
+                go(key)
+                viewport, content, offset, excess = find("main").evaluate(
+                    "m=>[m.clientHeight,m.scrollHeight,m.scrollTop,m.scrollWidth-m.clientWidth]")
+                screens = 1 if (width >= 981 and height >= 650) or (key == "metrics" and not samples) else 2
+                check(abs(content - screens * viewport) <= 1 and not offset and excess <= 1,
+                      f"{view} {width} {key} 应占{screens}屏，实测 {content}/{viewport}，偏移 {offset}/{excess}")
+                if screens == 2 and width == 390:
+                    find("#turnScreen").click()
+                    expect(find("#turnScreen")).to_have_text("上一屏")
+                    check(abs(find("main").evaluate("m=>m.scrollTop") - viewport) <= 1, f"{key} 翻屏未到位")
+                    p.keyboard.press("PageUp")
+                    expect(find("#turnScreen")).to_have_text("下一屏")
+                    for fraction in (.32, .76):
+                        pos = find("main").evaluate("(m,r)=>{m.scrollTop=r*m.clientHeight;return m.scrollTop}", fraction)
+                        check(min(abs(pos), abs(pos-viewport)) <= 1, f"{key} 停在两屏之间 {pos}")
             if samples:
                 check(plot >= 90 and gap is not None and gap >= 0,
                       f"主入口{view} {width} 经营读数重叠或画布未绘制 {sizes}")
@@ -255,14 +271,14 @@ class Dashboard:
         try:
             open_board()
             expect(find("html")).to_have_attribute("data-view", "holo")
-            expect(find("main > section")).to_have_count(9)
+            expect(find("main > section")).to_have_count(7)
             check(find("main > section").evaluate_all("els=>els.map(el=>el.id)") ==
                   ["sec-" + key for key in sections], "主入口标题分区顺序错误")
-            nav_order = sections[1:5] + ["hero"] + sections[5:]
+            nav_order = sections[1:4] + ["hero"] + sections[4:]
             check(find("#boardNav a").evaluate_all("els=>els.map(el=>el.hash)") ==
-                  ["#sec-" + key for key in nav_order], "底部九项导航顺序错误")
+                  ["#sec-" + key for key in nav_order], "底部七项导航顺序错误")
             expect(find("#boardNav")).to_have_css("position", "fixed")
-            expect(find("#boardNav a")).to_have_text("团队 日程 情报 消息 首页 闸门 经营 决策 留痕".split())
+            expect(find("#boardNav a")).to_have_text("日程 情报 消息 首页 决策 经营 留痕".split())
             expect(find(".block-head h2")).to_have_text([f"{i:02d}{s}" for i, s in enumerate(titles, 1)])
             expect(find(".stat>span:first-child")).to_have_text(["本次守护已读消息", "筛出的要紧事项", "待您确认的草稿", "今日日程"])
             expect(find(".stat strong b")).to_have_text(["—", "0", "1" if samples else "0", "2" if samples else "0"])
@@ -309,10 +325,10 @@ class Dashboard:
                 p.wait_for_function("window.copied==='帮我添加日程'")
             for key in sections[1:]+["hero"]:
                 go(key)
-                if key == "value":
+                if key == "decide":
                     expect(find("#team .mem").first).to_be_visible()
             p.keyboard.press("Control+k")
-            find("#paletteInput").fill("留痕与能力")
+            find("#paletteInput").fill("工作留痕")
             find("#paletteInput").press("Enter")
             active("audit")
             go("hero")
@@ -330,7 +346,7 @@ class Dashboard:
                     expect(find("html")).to_have_attribute("data-theme", "light")
                 expect(find("html")).to_have_attribute("data-view", mode)
                 expect(find("#globe")).to_have_attribute("data-mode", "holo" if mode == "holo" else "radar")
-                for width, height in [(1920,1080), (1366,768), (1280,720), (1024,768), (820,1180), (390,844), (320,700)]:
+                for width, height in [(1920,1080), (1366,768), (1280,720), (1024,768), (1024,600), (820,1180), (390,844), (320,700)]:
                     layout(mode, width, height)
                 for key in sections[1:] + ["hero"]:
                     go(key)
@@ -341,7 +357,7 @@ class Dashboard:
             find("#top .brand").click()
             expect(find("#onlineLabel")).to_have_text("本机已连接")
             check(not self.errors, f"页面异常 {self.errors}")
-            print("通过底部九项导航和单区切换、切换视图、弹窗、命令面板和七档宽度检查" +
+            print("通过底部七项导航和单区切换、切换视图、弹窗、命令面板和七档宽度检查" +
                   ("（虚构样本）" if samples else "（空数据）"), flush=True)
         finally:
             p.close()

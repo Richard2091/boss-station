@@ -18,6 +18,8 @@
   <link rel="stylesheet" href="/trends.css">
   <link rel="stylesheet" href="/cockpit.css">
   <link rel="stylesheet" href="/frames.css">
+  <link rel="stylesheet" href="/messages.css">
+  <link rel="stylesheet" href="/results.css">
   <script defer src="/atmosphere.js"></script>
   <script defer src="/earth.js"></script>
   <script defer src="/globe.js"></script>
@@ -26,7 +28,7 @@
   <script defer src="/app.js"></script>
 </head>
 <body>
-  <a class="skip-main" href="#sec-value">跳到第一个分区</a>
+  <a class="skip-main" href="#sec-agenda">跳到今日议程</a>
   <canvas id="atmosphere" aria-hidden="true"></canvas>
   <div class="boot" id="boot" hidden>
     <div class="boot-grid"></div>
@@ -67,6 +69,7 @@
       <time id="clockTime" aria-label="本机时间">--:--:--</time>
       <button class="tool" type="button" id="refreshBtn" aria-label="立即刷新" title="立即刷新" data-icon="refresh"></button>
       <button class="tool" type="button" id="settingsBtn" aria-expanded="false" aria-label="显示设置" title="显示设置" aria-controls="preferences" data-icon="settings"></button>
+      <button type="button" id="turnScreen" hidden>下一屏</button>
     </div>
     <div class="preferences" id="preferences" hidden>
       <p>工作台样式</p>
@@ -92,6 +95,7 @@
           <div class="greet-date"><i data-icon="calendar"></i><time id="clockDate"></time><span id="weekday"></span></div>
           <h1 id="greet">您好</h1>
           <div class="hero-actions">
+            <a class="experts-link" href="#teamPanel"><i data-icon="team"></i>专家团队</a>
             <button type="button" class="brief-cta" data-open="briefDialog"><i data-icon="brief"></i>查看今日晨报<i data-icon="right"></i></button>
             <button type="button" class="panel-command" data-command><i data-icon="command"></i>命令面板</button>
           </div>
@@ -136,54 +140,17 @@
         <header class="wing-head"><h2 id="metricsHeading"><i data-icon="trend"></i>经营指标</h2><a href="#sec-metrics">经营走势<i data-icon="right"></i></a></header>
         <div class="metric-preview" id="metricPreview"></div>
       </section>
-      <nav class="action-bar" aria-label="工作台常用功能">
-        <a href="#sec-agenda"><i data-icon="calendar"></i>今日日程</a>
-        <a href="#todoPanel"><i data-icon="todo"></i>待办</a>
-        <a href="#sec-live"><i data-icon="inbox"></i>微信消息流</a>
-        <a href="#quotesPanel"><i data-icon="trend"></i>行情看板</a>
-        <a href="#sec-intel"><i data-icon="radar"></i>情报雷达</a>
-        <a href="#draftPanel"><i data-icon="draft"></i>待确认草稿</a>
-        <a href="#sec-decide"><i data-icon="bell"></i>要紧事项<b id="priorities" hidden></b></a>
-        <a href="#teamPanel"><i data-icon="team"></i>专家团队</a>
-        <button type="button" data-command><i data-icon="grid"></i>命令面板</button>
-      </nav>
+
     </section>
     <div class="ticker" id="ticker">
       <div class="ticker-tag"><i class="dot on"></i>实时动态</div>
       <div class="ticker-view"><div class="ticker-track" id="tickerTrack"></div></div>
       <button id="pauseTicker" aria-label="暂停滚动" title="暂停滚动" data-icon="pause"></button>
     </div>
-  <!-- 本机记录 -->
-  <section class="block" id="sec-value" tabindex="-1" aria-labelledby="sec-value-title">
-    <div class="block-head">
-      <h2 id="sec-value-title"><span class="section-number">01</span>为您做了什么</h2>
-      <span class="block-hint" id="valueHint">全部来自本机真实计数</span>
-    </div>
-    <div class="value-grid">
-      <div class="card value-card">
-        <i class="scan" aria-hidden="true"></i>
-        <div class="vc-top">
-          <div class="vc-hero">
-            <div class="eyebrow">累计已读消息</div>
-            <div class="vc-big"><b id="vSeen" data-num="0">—</b><span>条</span></div>
-            <div class="vc-sub" id="vSub">—</div>
-          </div>
-          <div class="vc-ring" title="过滤及归档消息占比（累计）"><svg id="vRing" viewBox="0 0 132 132"></svg></div>
-        </div>
-        <div class="vc-grid" id="vGrid"></div>
-      </div>
-      <div class="card team-card" id="teamPanel">
-        <div class="card-head"><h3 id="teamTitle">您的专家团队</h3><span class="mini" id="teamHint"></span></div>
-        <div class="team" id="team"></div>
-        <div class="skills" id="skills"></div>
-      </div>
-    </div>
-  </section>
-
   <!-- 今日议程：本机日程与待办（data/agenda.json），只读展示 -->
   <section class="block" id="sec-agenda" tabindex="-1" aria-labelledby="sec-agenda-title">
     <div class="block-head">
-      <h2 id="sec-agenda-title"><span class="section-number">02</span>今日议程</h2>
+      <h2 id="sec-agenda-title"><span class="section-number">01</span>今日议程</h2>
       <span class="block-hint" id="agendaHint">本机日程 · 只读展示 · 记会改期请在工作助手里说</span>
     </div>
     <div class="agenda-grid">
@@ -203,7 +170,7 @@
   <!-- 情报雷达 -->
   <section class="block" id="sec-intel" tabindex="-1" aria-labelledby="sec-intel-title">
     <div class="block-head">
-      <h2 id="sec-intel-title"><span class="section-number">03</span>情报雷达</h2>
+      <h2 id="sec-intel-title"><span class="section-number">02</span>情报雷达</h2>
       <span class="block-hint" id="intelHint">公开来源 · 每条带出处与日期 · 不编新闻</span>
     </div>
     <div class="intel-grid">
@@ -232,8 +199,13 @@
   <!-- 实时区 -->
   <section class="block" id="sec-live" tabindex="-1" aria-labelledby="sec-live-title">
     <div class="block-head">
-      <h2 id="sec-live-title"><span class="section-number">04</span>实时神经流</h2>
+      <h2 id="sec-live-title"><span class="section-number">03</span>消息中枢</h2>
       <span class="block-hint" id="liveHint">微信只读 · 本机研判 · 不代发</span>
+    </div>
+    <div class="card gates-card process-card" id="sec-gates">
+      <span class="mini" id="gateHint"></span>
+      <div class="gates" id="gates"></div>
+      <div class="gates-foot" id="gatesFoot"></div>
     </div>
     <div class="live-grid">
       <div class="card stream-card">
@@ -268,30 +240,9 @@
     </div>
   </section>
 
-  <!-- 三道闸门 + 经营指标 -->
-  <section class="block" id="sec-gates" tabindex="-1" aria-labelledby="sec-gates-title">
-    <div class="block-head">
-      <h2 id="sec-gates-title"><span class="section-number">05</span>三道闸门</h2>
-      <span class="block-hint" id="gateHint">噪声过滤 → 冷却去重 → 价值分级</span>
-    </div>
-    <div class="card gates-card">
-      <div class="gates" id="gates"></div>
-      <div class="gates-foot" id="gatesFoot"></div>
-    </div>
-  </section>
-
-  <section class="block" id="sec-metrics" tabindex="-1" aria-labelledby="sec-metrics-title">
-    <div class="block-head">
-      <h2 id="sec-metrics-title"><span class="section-number">06</span>经营指标</h2>
-      <span class="block-hint" id="metricsHint"></span>
-    </div>
-    <div id="metricsWrap"></div>
-  </section>
-
-  <!-- 决策区 -->
   <section class="block" id="sec-decide" tabindex="-1" aria-labelledby="sec-decide-title">
     <div class="block-head">
-      <h2 id="sec-decide-title"><span class="section-number">07</span>决策台</h2>
+      <h2 id="sec-decide-title"><span class="section-number">04</span>决策台</h2>
       <span class="block-hint">大屏只看不改 · 处理请回工作助手对话</span>
     </div>
     <div class="grid3">
@@ -299,12 +250,29 @@
       <div class="card" id="draftPanel"><div class="card-head"><h3>待确认草稿</h3><span class="badge" id="draftCount">0</span></div><div class="list" id="draftList"></div></div>
       <div class="card brief-card"><div class="card-head"><h3>今日晨报</h3><span class="mini" id="briefAt"></span></div><div id="brief"></div></div>
     </div>
+      <div class="card team-card" id="teamPanel">
+        <div class="card-head"><h3 id="teamTitle">您的专家团队</h3><span class="mini" id="teamHint"></span></div>
+        <div class="team" id="team"></div>
+        <div class="skills" id="skills"></div>
+      </div>
+  </section>
+
+  <section class="block" id="sec-metrics" tabindex="-1" aria-labelledby="sec-metrics-title">
+    <div class="block-head">
+      <h2 id="sec-metrics-title"><span class="section-number">05</span>经营指标</h2>
+      <span class="block-hint" id="metricsHint"></span>
+    </div>
+    <div id="metricsWrap"></div>
   </section>
 
   <section class="block" id="sec-audit" tabindex="-1" aria-labelledby="sec-audit-title">
     <div class="block-head">
-      <h2 id="sec-audit-title"><span class="section-number">08</span>留痕与能力</h2>
+      <h2 id="sec-audit-title"><span class="section-number">06</span>工作留痕</h2>
       <span class="block-hint">起草 → 确认 → 留痕</span>
+    </div>
+    <div class="card value-card" id="sec-value">
+      <span class="block-hint" id="valueHint"></span>
+      <div class="vc-grid" id="vGrid"></div>
     </div>
     <div class="grid2">
       <div class="card"><div class="card-head"><h3>审计时间线</h3><span class="mini" id="auditHint"></span></div><ol class="timeline" id="timeline"></ol></div>
@@ -316,20 +284,20 @@
     <span class="foot-links"><span id="footSync">—</span><a href="/health" target="_blank" rel="noopener">健康检查</a><a href="/api/overview" target="_blank" rel="noopener">原始数据</a></span>
     <a class="to-top" href="#sec-hero" aria-label="返回首页" title="返回首页" data-icon="up"></a>
   </footer>
+    <i class="screen-stop" aria-hidden="true"></i>
+    <i class="screen-stop" aria-hidden="true"></i>
   </main>
   <nav id="boardNav" aria-label="工作台页面">
-    <a href="#sec-value" title="为您做了什么"><i data-icon="team"></i>团队</a>
     <a href="#sec-agenda" title="今日议程"><i data-icon="calendar"></i>日程</a>
     <a href="#sec-intel" title="情报雷达"><i data-icon="radar"></i>情报</a>
-    <a href="#sec-live" title="实时神经流"><i data-icon="message"></i>消息</a>
+    <a href="#sec-live" title="消息中枢"><i data-icon="message"></i>消息</a>
     <a href="#sec-hero" title="今日总览"><i data-icon="home"></i>首页</a>
-    <a href="#sec-gates" title="三道闸门"><i data-icon="shield"></i>闸门</a>
-    <a href="#sec-metrics" title="经营指标"><i data-icon="trend"></i>经营</a>
     <a href="#sec-decide" title="决策台"><i data-icon="draft"></i>决策</a>
-    <a href="#sec-audit" title="留痕与能力"><i data-icon="brief"></i>留痕</a>
+    <a href="#sec-metrics" title="经营指标"><i data-icon="trend"></i>经营</a>
+    <a href="#sec-audit" title="工作留痕"><i data-icon="brief"></i>留痕</a>
     <svg aria-hidden="true" class="optic left-frame" viewBox="0 0 600 80" preserveAspectRatio="none">
       <path class="outer" d="M4 20L21 2H570L596 63L582 78H21L4 61Z"/>
-      <path class="inner" d="M9 25L25 7H566L590 62L579 73H25L9 57ZM150 16V64M300 16V64M450 16V64"/>
+      <path class="inner" d="M9 25L25 7H566L590 62L579 73H25L9 57ZM200 16V64M400 16V64"/>
       <path class="edge" d="M4 37V20L21 2H73M4 50V61L21 78H46M508 2H570L576 16M596 63L582 78H566"/>
       <path class="trace" pathLength="100" d="M4 20L21 2H570L596 63L582 78H21L4 61Z"/>
     </svg>
@@ -341,7 +309,7 @@
     </svg>
     <svg aria-hidden="true" class="optic right-frame" viewBox="0 0 600 80" preserveAspectRatio="none">
       <path class="outer" d="M4 20L21 2H570L596 63L582 78H21L4 61Z"/>
-      <path class="inner" d="M9 25L25 7H566L590 62L579 73H25L9 57ZM150 16V64M300 16V64M450 16V64"/>
+      <path class="inner" d="M9 25L25 7H566L590 62L579 73H25L9 57ZM200 16V64M400 16V64"/>
       <path class="edge" d="M4 37V20L21 2H73M4 50V61L21 78H46M508 2H570L576 16M596 63L582 78H566"/>
       <path class="trace" pathLength="100" d="M4 20L21 2H570L596 63L582 78H21L4 61Z"/>
     </svg>
