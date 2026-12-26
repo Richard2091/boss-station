@@ -117,6 +117,8 @@
       source.addColorStop(0,tint(color,.16+k)); source.addColorStop(.66,tint(aqua,.1+k)); source.addColorStop(1,tint(color,0));
       line(c,t*.08,foot,t,end,source,(.45+rand()*.82)*s);
     }
+    beam(.4,.7,aqua,.34);
+    beam(.16,.45,dark?ice:'#eefaff',.54);
     glow(c,0,foot-4*s,a*.26,b*.55,dark?'#76edff':'#66ccff',.84);
     glow(c,0,foot-2*s,a*.12,b*.28,'#edffff',1);
     glow(c,0,foot-3*s,a*.058,b*.64,dark?ice:'#ffffff',.8);
@@ -146,6 +148,7 @@
     const {a,b,s,foot}=g;
     const {dark,blue,aqua,rim,ice,soft,hot}=p;
     const cx=dark?.6:.38;
+    // 三组弧线分别经过近、远侧，保留玻璃内的空间感。
     haze(c,0,0,a*1.13,b*1.24,[[0,tint(soft,.5)],[.47,tint(blue,.21)],[.7,tint(soft,.05)],[.81,tint(soft,.14)],[1,tint(blue,0)]]);
     haze(c,0,0,a,b,[[0,tint(dark?'#124bac':'#c9eaff',.6)],[.54,tint(dark?'#042467':'#a4d6ff',.39)],[.89,tint(dark?'#001639':'#ccefff',.66)],[.98,tint(soft,.18)],[1,tint(soft,0)]]);
     stardust(c,g,p,rand);
@@ -160,9 +163,22 @@
       line(c,x*.069,y*.069,x,y,tint(j%6?rim:ice,j%6?.22:.5),j%6?.63*s:.98*s);
       c.setLineDash([]);
     }
-    for(let j=1;j<10;j++) {
-      const u=j/10;
-      ring(c,0,0,a*sin(u*pi/2),b,tint(rim,.12+.03*(j%3)),.65*s);
+    for(const k of [-.87,-.66,-.38,.38,.66,.87]) {
+      c.beginPath();
+      c.moveTo(0,-b);
+      c.bezierCurveTo(k*a*1.33,-b*.82,k*a*1.33,b*.82,0,b);
+      c.strokeStyle=tint(rim,.28);
+      c.lineWidth=.78*s; c.stroke();
+    }
+    for(const [scale,tilt,phase] of [[.86,-.23,.58],[.71,.29,.9],[.95,.17,1.53]]) {
+      c.save(); c.scale(a,b); c.rotate(tilt);
+      c.beginPath(); c.ellipse(0,0,scale,scale*.73,0,phase,phase+tau);
+      c.restore();
+      c.lineWidth=.78*s; c.strokeStyle=tint(ice,.58); c.stroke();
+      for(let i=0;i<4;i++) {
+        const t=phase+i*pi*.5, u=scale*cos(t), v=scale*.73*sin(t);
+        glint(c,a*(u*cos(tilt)-v*sin(tilt)),b*(u*sin(tilt)+v*cos(tilt)),1.95*s,aqua,dark?hot:rim);
+      }
     }
     for(let j=0;j<312;j++) {
       const t=tau*j/312,x=a*cos(t),y=b*sin(t), mark=j%13===0;
@@ -171,7 +187,7 @@
     }
     for(const [i,r] of orbits.entries()) {
       const light=i<4||i===14?ice:i%3?rim:aqua;
-      const level=i<4?.9:i===14?.86:i%3?.66:.56;
+      const level=i<4?.9:i===14?.95:i%3?.52:.72;
       ring(c,0,0,a*r,b*r,tint(soft,.19),3.1*s);
       ring(c,0,0,a*r,b*r,tint(light,level),i<4||i===14?1.1*s:.86*s);
       if(i>3) {
@@ -215,6 +231,20 @@
       const x=a*cos(t)*r,y=b*sin(t)*r;
       glint(c,x,y,(.53+rand()**2*1.35)*s,blue,hot);
     }
+  }
+  // 静态光轨按两套主题各绘制一次，调整窗口时只更新投影比例。
+  // 轨道与活动星体共享同一组椭圆参数，避免切换尺寸时反复细分路径。
+  const textures=new Map();
+  function orbitTexture(p) {
+    if(textures.has(p.dark)) return textures.get(p.dark);
+    const plate=document.createElement('canvas');
+    plate.width=1680; plate.height=756;
+    const context=plate.getContext('2d');
+    if(!context) return null;
+    context.setTransform(2,0,0,2,840,270);
+    starChart(context,{a:360,b:112,s:1,foot:183},p,randomSequence());
+    textures.set(p.dark,plate);
+    return plate;
   }
   // 每颗星的轨道、初始角度、半径、角速度和色温。拖动时联动全部星体。
   const bodies=[
@@ -260,7 +290,7 @@
         const trail=warm?p.gold:p.ice;
         ring(ctx,0,0,rx,ry,tint(trail,.34),s*1.25,t-.26,t-.075);
         ring(ctx,0,0,rx,ry,tint(trail,.8),s*1.65,t-.075,t);
-        const extent=6*r;
+        const extent=6.8*r;
         ctx.drawImage(stars[warm?1:0],x-extent,y-extent,extent*2,extent*2);
       }
       // 投影台上的短弧和上升光点速度与星盘分离。
@@ -304,7 +334,9 @@
       stars=[orb(p,false),orb(p,true)];
       const random=randomSequence();
       for(const c of [base,ctx]) c.setTransform(ratio,0,0,ratio,w*ratio/2,top*ratio);
-      platform(base,g,p,random); starChart(base,g,p,random);
+      platform(base,g,p,random);
+      const texture=orbitTexture(p);
+      if(texture) base.drawImage(texture,-420*a/360,-135*b/112,840*a/360,378*b/112);
       resume();
     }
     function start(e) {

@@ -53,6 +53,7 @@
     team: ['专家团队','team','选择专家，将任务指令交给工作助手。'],
     audit: ['操作记录','history','回溯工作变更，核对本机服务状态。']
   };
+  const {frame} = window.holograms;
   const {aperture} = window.instruments;
   const commands = {
     morning: ['今日晨报','spark','请读取老板工作台的晨报，按重要程度列出今天的日程、待办、待定稿和经营变化。没有资料的地方请直说。'],
@@ -133,9 +134,10 @@
       const [name,symbol]=pages[key];
       return `<a href="#${key}" data-page="${key}">${icon(symbol,22)}<span>${name}</span>${key==='drafts'?'<b id="pending" hidden></b>':''}</a>`;
     };
-    $('navigation').innerHTML=`<div class="nav-bank">${['feed','agenda','metrics','intel'].map(tile).join('')}</div>
-      <a href="#home" class="core" data-page="home" aria-label="首页 · 今日总览" title="返回今日总览">${window.holograms.core()}<span>今日总览</span></a>
-      <div class="nav-bank">${['knowledge','drafts','team','audit'].map(tile).join('')}</div>`;
+    $('navigation').innerHTML=`<div class="nav-bank">${frame("bank")}${['feed','agenda','metrics','intel'].map(tile).join('')}</div>
+      <a href="#home" class="core" data-page="home" aria-label="首页 · 今日总览" title="返回今日总览">${frame("home")}${window.holograms.core()}<span>今日总览</span></a>
+      <div class="nav-bank">${frame("bank")}${['knowledge','drafts','team','audit'].map(tile).join('')}</div>`;
+    $('location').insertAdjacentHTML('beforebegin',frame('title'));
     document.querySelectorAll('[data-icon]').forEach(node=>node.innerHTML=icon(node.dataset.icon)); updateTheme();
   }
   function toast(text) {
@@ -264,19 +266,19 @@
       ['待确认草稿',pending,'份','draft','drafts','violet'],
       ['今日情报',i.error?null:i.today_count,'条','radar','intel','amber']
     ];
-    const stats=`<section class="stats" aria-label="今日概览">${indicators.map(([label,n,unit,ic,page,tint])=>
+    const stats=`<section class="stats" aria-label="今日概览">${frame("base")}${indicators.map(([label,n,unit,ic,page,tint])=>
       `<a class="stat ${tint}" href="#${page}${ic==='todo'?'?view=todo':''}"><span class="counter-face">
-      ${dialMarks()}<strong class="${n>=1000?'large-count':''}">${n==null?'—':num(n)}<small>${n==null?'暂不可用':unit}</small></strong>
+      ${icon(ic,22)}<strong class="${n>=1000?'large-count':''}">${n==null?'—':num(n)}<small>${n==null?'暂不可用':unit}</small></strong>
       <span>${label}</span></span></a>`).join('')}</section>`;
     const glass=`<div class="hero"><div class="glass-readout"><time datetime="${day}">${day.slice(0,4)}年${dayText(day)}　星期${weekday(day)}</time>
       <h1 id="greeting">${greeting(clock().getUTCHours())}</h1><p>${esc(summary)}</p></div>
       <a class="port-readout" href="#agenda"><b>${a.error?'—':num(a.week_count)}</b>七日日程</a>
       <a class="port-readout" href="#knowledge"><b>${num(o.knowledge.count)}</b>资料总数</a></div>`;
     const center=`<section class="central-console"><div class="scope">
-      <div class="scope-heading"><span>${icon('orbit',17)}今日星盘</span>${act('查看今日晨报','morning','pulse','btn primary brief-button')}</div>
+      <div class="scope-heading"><button type="button" data-action="morning" class="brief-button">${frame('key')}<span>查看今日晨报</span></button></div>
       <div class="hero-art"><canvas id="orbit" aria-hidden="true" title="左右拖动旋转星盘"></canvas></div>
       <div class="scope-bottom"><span>${icon('shield',14)}本机只读</span><span>${icon('rotate',14)}拖动旋转</span></div></div>${stats}</section>`;
-    const wing=(side,name,page,body,action)=>`<section class="wing ${side}"><i class="rack-vents" aria-hidden="true"></i>${window.consoleBezel(side)}
+    const wing=(side,name,page,body,action)=>`<section class="wing ${side}">${window.consoleBezel(side)}
       <h2><a href="#${page}">${icon(pages[page][1],19)}${name}${icon('right',16)}</a></h2>
       <div class="wing-content">${body}</div><div class="wing-action">${action}</div></section>`;
     const schedule=wing('left','今日安排','agenda',a.error?warning('日程'):
@@ -295,7 +297,7 @@
       <a href="#team">${icon('team',19)}专家团队<b>${team?.members?.length||'—'}</b></a>
       <button type="button" data-action="palette">${icon('command',19)}全部指令</button></div>
       ${keys(['report','intel','draft'],'right')}</div>`;
-    return `<div class="bridge">${glass}<div class="flight-deck">${schedule}${center}${overview}${panel}</div></div>`;
+    return `<div class="bridge">${glass}${schedule}${center}${overview}${panel}</div>`;
   }
   function dialMarks() {
     return `<svg class="dial-marks" viewBox="0 0 120 120" fill="none" aria-hidden="true">

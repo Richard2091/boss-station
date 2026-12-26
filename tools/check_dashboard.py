@@ -178,6 +178,20 @@ class Dashboard:
         self.page.close()
         check(not self.errors, f"看板运行异常 {self.errors}")
 
+    def cockpit_layout(self):
+        width = self.page.viewport_size["width"]
+        left, center, right = [self.loc(selector).bounding_box() for selector in
+                               (".wing.left", ".central-console", ".wing.right")]
+        if width > 900:
+            check(left["x"] + left["width"] <= center["x"] and center["x"] + center["width"] <= right["x"],
+                  f"{width} 像素宽时两侧仪表没有分列投影台左右")
+            dock = self.loc("#rail").bounding_box()
+            keys = self.loc(".control-strip").bounding_box()
+            check(keys["y"] + keys["height"] <= dock["y"], "底部导航遮挡快捷操作")
+        else:
+            check(center["y"] + center["height"] <= min(left["y"], right["y"]),
+                  f"{width} 像素宽时应先显示星盘和今日概览")
+
     def first_run(self):
         p = self.page
         expect(self.loc(".stat")).to_have_count(4)
@@ -195,6 +209,7 @@ class Dashboard:
             p.reload(wait_until="load")
             self.ready("home")
             expect(self.loc("html")).to_have_attribute("data-theme", theme)
+            self.cockpit_layout()
         expect(self.loc(".hamburger")).not_to_be_visible()
         links = self.loc("#navigation a[href]")
         expect(links).to_have_count(len(PAGES))
@@ -543,6 +558,8 @@ class Dashboard:
                 expect(menu).to_be_focused()
             for key in PAGES:
                 self.navigate(key)
+                if key == "home":
+                    self.cockpit_layout()
                 size = self.page.evaluate("() => document.documentElement.scrollWidth")
                 check(size <= width + 1, f"{PAGES[key]}在 {width} 像素宽时溢出至 {size} 像素")
                 buttons = self.loc('main button, #navigation a, #navigation button, #top button').evaluate_all("""buttons => buttons.map(

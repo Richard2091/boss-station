@@ -1,149 +1,129 @@
-/* 驾驶舱两翼仪表壳。每个实例独立引用自身的渐变和裁剪路径。 */
+/* 两翼投影玻璃。两侧沿中轴镜像，各实例的光学渐变独立命名。 */
 (() => {
   let serial = 0;
+  const ink = {
+    deep: ['#000817', '#e5f5ff'],
+    glass: ['#021329', '#f5fcff'],
+    horizon: ['#052449', '#bddef6'],
+    tint: ['#1074e8', '#0585dd'],
+    blue: ['#188dff', '#137ddc'],
+    ice: ['#61c8ff', '#37b5ff'],
+    line: ['#a4dbff', '#e0fcff'],
+    flare: ['#f1fdff', '#ffffff']
+  };
+  const palette = i => Object.entries(ink).map(([key, pair]) => '--cb-' + key + ':' + pair[i]).join(';');
+  const color = key => 'var(--cb-' + key + ')';
+  const stops = list => list.map(([at, key, alpha = 1]) =>
+    `<stop offset="${at}%" stop-color="${color(key)}" stop-opacity="${alpha}"/>`).join('');
+
+  // 固定采样位置，重绘数据时星屑不会闪动。合并成四组短笔画，减少节点。
+  function stardust(seed) {
+    const sample = () => ((seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296);
+    const paths = ['', '', '', ''];
+    for (let i = 0; i < 325; i++) {
+      const x = (sample() * 286 + 7).toFixed(1);
+      const y = (sample() * 430 + 13).toFixed(1);
+      const n = sample();
+      paths[n < .55 ? 0 : n < .85 ? 1 : n < .97 ? 2 : 3] += 'M' + x + ' ' + y + 'h.08';
+    }
+    return paths.map((d, i) =>
+      `<path d="${d}" stroke="${color(i === 3 ? 'line' : 'ice')}" stroke-width="${.47 + i*.26}"
+        opacity="${.12 + i*.067}" stroke-linecap="round"/>`).join('');
+  }
+  const dust = [stardust(304), stardust(913)];
   window.consoleBezel = function consoleBezel(kind) {
     const id = 'flight-screen-' + (++serial);
+    const right = kind === 'right';
     const paint = name => 'url(#' + id + '-' + name + ')';
-    const token = name => 'var(--cb-' + name + ')';
-    const colors = {
-      gap:   ['#010306', '#42586e'],
-      seal:  ['#060a0e', '#637e96'],
-      dark:  ['#0c131b', '#8ca0b2'],
-      low:   ['#17212c', '#a1b4c7'],
-      mid:   ['#293746', '#cedce8'],
-      high:  ['#46586b', '#ebf3fa'],
-      edge:  ['#798da0', '#f9fdff'],
-      glint: ['#c0d2de', '#ffffff'],
-      black: ['#010813', '#c8e3f6'],
-      glass: ['#061629', '#e6f5ff'],
-      sky:   ['#0b253e', '#ffffff'],
-      tint:  ['#416f9e', '#ffffff'],
-      shade: ['#000207', '#496f98'],
-      beam:  ['#188bff', '#007cd9'],
-      light: ['#9de4ff', '#e6ffff'],
-      warm:  ['#ff9d35', '#2ebfff'],
-      spark: ['#ffe4a9', '#f5ffff']
-    };
-    const palette = n => Object.entries(colors).map(([k,v]) => '--cb-' + k + ':' + v[n]).join(';');
-    const stops = list => list.map(([offset, color, alpha = 1]) =>
-      '<stop offset="' + offset + '%" stop-color="' + token(color) + '" stop-opacity="' + alpha + '"/>').join('');
     const linear = (name, list, x = 0, y = 1) =>
-      `<linearGradient id="${id}-${name}" x2="${x}" y2="${y}">${stops(list)}</linearGradient>`;
+      `<linearGradient id="${id}-${name}" ${name === 'ridge' ? 'gradientUnits="userSpaceOnUse" x1="68"' : ''} x2="${x}" y2="${y}">${stops(list)}</linearGradient>`;
     const radial = (name, list) =>
       `<radialGradient id="${id}-${name}">${stops(list)}</radialGradient>`;
-    const repeat = (count, draw) => Array.from({length:count}, (_, i) => draw(i)).join('');
-    const copy = (name, transform) =>
-      `<use href="#${id}-${name}" transform="${transform}"/>`;
+    const haze = (x, y, rx, ry, alpha, name = 'aura') =>
+      `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" opacity="${alpha}" fill="${paint(name)}"/>`;
+    const stroke = (d, fill, width, opacity = 1) =>
+      `<path d="${d}" stroke="${fill}" stroke-width="${width}" opacity="${opacity}" fill="none"/>`;
 
-    // 略微收窄的下沿与四段斜切角共用法线位置，避免相邻倒角露底。
-    const rim = (inset, top, bottom, cut) => {
-      const l = inset, r = 300 - inset, b = 460 - bottom;
-      return `M${l+cut} ${top} H${r-cut} L${r} ${top+cut}
-        L${r-2} ${b-cut} L${r-cut-2} ${b} H${l+cut+2}
-        L${l+2} ${b-cut} L${l} ${top+cut} Z`;
-    };
-    const windowPath = rim(15.5, 20, 19, 9);
-    const layer = (d, fill, stroke, width = .6) =>
-      `<path d="${d}" fill="${paint(fill)}" stroke="${token(stroke)}" stroke-width="${width}" stroke-linejoin="round"/>`;
+    const edge = 'M5 32L26 11H67L76 5H213L221 12H273L295 34V81L292 85V350L295 354V427L274 447L27 455L5 434Z';
+    const guide = 'M9 34L28 15H71L76 11H212L218 16H271L291 36V80L288 84V351L291 355V425L272 443L29 451L9 432Z';
+    const inner = 'M13 36L30 19H68L74 15H210L216 20H269L287 38V78L284 82V353L287 357V423L270 439L31 447L13 430Z';
+    const corners = 'M5 54V32L26 11H48M243 12H273L295 34V62M295 404V427L274 447L253 447.7M5 412V434L27 455L52 454.2';
+    const etch = 'M10 50V34L29 15H44M257 16H271L290 35V49M290 410V425L272 442L255 442.6M10 416V432L29 450L47 449.4';
+    const arc = (d, intensity) => `<g opacity="${intensity}">
+      ${stroke(d, color('blue'), 14, .038)}
+      ${stroke(d, color('blue'), 8, .1)}
+      ${stroke(d, color('ice'), 4.2, .22)}
+      ${stroke(d, color('line'), 1.95, .81)}
+      ${stroke(d, color('flare'), .85)}
+    </g>`;
+    const ticks = (x,y,angle) =>
+      `<path transform="translate(${x} ${y}) rotate(${angle})" d="M0 0v4.5M3 1v2M6 1v2M9 1v2M12 0v4.5"
+         stroke="${color('line')}" opacity=".72" stroke-width=".59"/>`;
 
     return `<svg class="console-bezel" id="${id}" xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 300 460" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      viewBox="0 0 300 460" preserveAspectRatio="none" aria-hidden="true" focusable="false" overflow="visible">
       <style>
         .console-bezel#${id}{${palette(0)}}
         html[data-theme="light"] .console-bezel#${id}{${palette(1)}}
       </style>
       <defs>
-        ${linear('casting', [[0,'edge'],[1,'high'],[4,'mid'],[13,'low'],[34,'dark'],[56,'mid'],[69,'low'],[88,'dark'],[98,'low'],[100,'gap']], .14)}
-        ${linear('facet', [[0,'glint'],[3,'edge'],[20,'mid'],[42,'high'],[49,'low'],[72,'dark'],[92,'gap'],[100,'high']], .62)}
-        ${linear('body', [[0,'dark'],[2,'high'],[4,'mid'],[11,'low'],[28,'mid'],[57,'low'],[75,'mid'],[92,'low'],[96,'mid'],[98,'high'],[100,'dark']], 1, 0)}
-        ${linear('inset', [[0,'gap'],[10,'dark'],[30,'low'],[56,'seal'],[85,'mid'],[97,'high'],[100,'edge']], .35)}
-        ${linear('roller', [[0,'seal'],[7,'high'],[13,'edge'],[20,'glint'],[26,'edge'],[43,'high'],[63,'mid'],[81,'low'],[93,'dark'],[100,'mid']])}
-        ${linear('shaft', [[0,'gap'],[16,'mid'],[30,'edge'],[44,'high'],[70,'low'],[90,'dark'],[100,'gap']], 1, 0)}
-        ${linear('rail', [[0,'gap'],[12,'low'],[22,'edge'],[27,'high'],[41,'mid'],[76,'low'],[85,'dark'],[97,'mid'],[100,'seal']], 1, 0)}
-        ${linear('screw', [[0,'edge'],[21,'high'],[44,'mid'],[66,'low'],[92,'mid'],[100,'high']], .65)}
-        ${linear('lcd', [[0,'sky'],[18,'glass'],[54,'black'],[81,'black'],[100,'glass']], .14)}
-        ${linear('reflection', [[0,'glint',.14],[22,'tint',.06],[63,'tint',.025],[98,'sky',0]], .53)}
-        ${linear('hShadow', [[0,'shade',.86],[1.1,'shade',.5],[3.5,'shade',.11],[7,'shade',0],[94,'shade',0],[98,'shade',.14],[100,'shade',.74]], 1, 0)}
-        ${linear('vShadow', [[0,'shade',.94],[1.2,'shade',.52],[4.3,'shade',.06],[7,'shade',0],[96,'shade',0],[100,'shade',.66]])}
-        ${radial('blue', [[0,'light',.92],[21,'beam',.57],[100,'beam',0]])}
-        ${radial('amber', [[0,'spark'],[22,'warm',.65],[100,'warm',0]])}
-        ${radial('bounce', [[0,'tint',.16],[100,'tint',0]])}
-        <clipPath id="${id}-aperture"><path d="${windowPath}"/></clipPath>
-        <pattern id="${id}-grain" width="5" height="2.4" patternUnits="userSpaceOnUse">
-          <path d="M0 .3H5M1 1.7H4" fill="none" stroke="${token('glint')}" stroke-width=".24" opacity=".16"/>
-          <path d="M0 1H5" fill="none" stroke="${token('gap')}" stroke-width=".3" opacity=".2"/>
-        </pattern>
-        <g id="${id}-bolt">
-          <circle r="4.15" fill="${paint('inset')}"/>
-          <circle r="3.5" fill="${token('gap')}"/>
-          <circle r="2.95" fill="${paint('screw')}" stroke="${token('high')}" stroke-width=".33"/>
-          <path d="M-1.5 0L-.75-1.3H.75L1.5 0 .75 1.3H-.75Z" fill="${token('gap')}" stroke="${token('dark')}" stroke-width=".3"/>
-          <path d="M-1 1L-.75 1.36H.75L1 1" fill="none" stroke="${token('edge')}" stroke-width=".4"/>
-        </g>
-        <g id="${id}-grip">
-          <path d="M-61 1H61L55 11 49 15H-49L-55 11Z" fill="${paint('inset')}" stroke="${token('high')}" stroke-width=".55"/>
-          <rect x="-50" y="3" width="100" height="10.5" rx="3" fill="${token('gap')}"/>
-          <rect x="-47" y="3.3" width="94" height="8.2" rx="2.4" fill="${paint('roller')}"/>
-          <rect x="-32" y="3.4" width="64" height="8" rx="1.3" fill="${token('seal')}" opacity=".55"/>
-          ${repeat(27, i => `<path d="M${i*2.2-28.6} 4v6.7" stroke="${token('dark')}" stroke-width=".85"/>`)}
-          ${[-42,-35,35,42].map(x => `<rect x="${x-1}" y="3.2" width="2" height="8.6" fill="${token('seal')}"/>`).join('')}
-          <path d="M-52 2H-44V12L-48 13H-53ZM52 2H44V12L48 13H53Z" fill="${paint('casting')}" stroke="${token('low')}" stroke-width=".5"/>
-        </g>
-        <g id="${id}-dock">
-          <path d="M0 4L4 0H12V40H4L0 36Z" fill="${paint('rail')}" stroke="${token('gap')}" stroke-width="1"/>
-          <rect x="1" y="5" width="10.5" height="30" rx="1" fill="${paint('shaft')}"/>
-          ${[6,26].map(y => `<rect x=".5" y="${y}" width="12" height="8" rx="1" fill="${paint('roller')}" stroke="${token('seal')}" stroke-width=".65"/>`).join('')}
-          <path d="M2 15H11V25H2Z" fill="${token('seal')}"/>
-          <path d="M3 16H10V24H3Z" fill="${paint('shaft')}"/>
-        </g>
-        <g id="${id}-lamp">
-          <rect x="-14" y="-2.3" width="28" height="4.6" rx="1.8" fill="${token('gap')}" stroke="${token('high')}" stroke-width=".45"/>
-          <ellipse rx="24" ry="6.2" fill="${paint('blue')}"/>
-          <rect x="-11.5" y="-1" width="23" height="2" rx=".8" fill="${token('beam')}"/>
-          <path d="M-11 0H11" stroke="${token('light')}" stroke-width=".95"/>
-        </g>
+        ${linear('window', [[0,'horizon',.74],[.9,'glass',.86],[13,'deep',.86],[40,'glass',.76],[69,'deep',.83],[93,'glass',.77],[100,'horizon',.66]],.12)}
+        ${linear('wash', [[0,'line',.13],[19,'ice',.03],[43,'ice',.002],[96,'line',0]],.61)}
+        ${linear('rim', [[0,'line'],[6,'ice'],[9,'line'],[15,'blue',.58],[21,'line',.86],[38,'blue',.59],[54,'ice',.64],[72,'blue',.32],[80,'line',.93],[94,'ice',.69],[100,'line']])}
+        ${linear('side', [[0,'ice',.31],[1.4,'blue',.17],[4,'tint',.055],[11,'tint',0],[88,'tint',0],[96,'tint',.055],[98.6,'blue',.17],[100,'ice',.29]],1,0)}
+        ${linear('ridge', [[0,'blue',.09],[19,'ice',.69],[39,'ice',.24],[49,'line'],[52,'ice'],[71,'blue',.29],[87,'line',.8],[100,'blue',.19]],218,0)}
+        ${radial('aura', [[0,'ice',.74],[27,'blue',.51],[61,'tint',.18],[100,'tint',0]])}
+        ${radial('focus', [[0,'flare'],[9,'line',.95],[35,'ice',.59],[73,'blue',.21],[100,'blue',0]])}
+        <clipPath id="${id}-pane"><path d="${guide}"/></clipPath>
       </defs>
-      <g transform="${kind === 'right' ? 'translate(300 0) scale(-1 1)' : 'translate(0 0)'}">
-        ${layer(rim(1,1,1,17),'casting','gap',1.6)}
-        ${layer(rim(2.5,2.5,3.5,16),'facet','low')}
-        ${layer(rim(4.3,4.4,5.8,15),'body','dark')}
-        <path d="${rim(4.3,4.4,5.8,15)}" fill="${paint('grain')}"/>
-        <path d="M4.8 53L6.5 398M295.2 53L293.5 398" fill="none" stroke="${token('edge')}" stroke-width=".45" opacity=".66"/>
-        <path d="M7 69L8.4 370M293 69L291.6 370" fill="none" stroke="${token('seal')}" stroke-width="1.5"/>
-        <path d="M7.9 69L9.3 370M293.9 69L292.5 370" fill="none" stroke="${token('high')}" stroke-width=".52"/>
-        <path d="M1 45H11M289 45H299M3 413H13M287 413H297M76 2L83 13M224 2L217 13M76 457L83 447M224 457L217 447"
-          stroke="${token('seal')}" stroke-width="1.25" fill="none"/>
-        ${layer(rim(9.8,12.8,12.8,13.5),'inset','high')}
-        <path d="${rim(11.1,14.2,14.3,12.5)}" fill="${token('seal')}" stroke="${token('gap')}" stroke-width="1.35"/>
-        ${layer(rim(13.5,17.5,17.3,10.5),'inset','dark')}
-        ${layer(windowPath,'lcd','gap',1)}
-        <g clip-path="${paint('aperture')}">
-          <ellipse cx="86" cy="30" rx="194" ry="169" fill="${paint('bounce')}"/>
-          <path d="M15 20H264L15 245Z" fill="${paint('reflection')}"/>
-          <path d="M268 20H276L15 251V248Z" fill="${token('glint')}" opacity=".019"/>
-          <path d="${windowPath}" fill="${paint('hShadow')}"/>
-          <path d="${windowPath}" fill="${paint('vShadow')}"/>
-          <path d="M16 44V30L25 21H274L283 30V39" fill="none" stroke="${token('edge')}" stroke-width=".68" opacity=".65"/>
-          <path d="M25 440H274" fill="none" stroke="${token('tint')}" stroke-width=".75" opacity=".5"/>
+      <g transform="${right ? 'translate(300 0) scale(-1 1)' : 'translate(0 0)'}"
+         stroke-linejoin="round" stroke-linecap="round">
+        <path d="${edge}" fill="${paint('window')}"/>
+        <path d="${edge}" fill="${paint('side')}"/>
+        <path d="${edge} ${inner}" fill-rule="evenodd" fill="${paint('rim')}" opacity=".12"/>
+        <g clip-path="${paint('pane')}">
+          ${dust[Number(right)]}
+          <path d="M0 0H281L0 194Z" fill="${paint('wash')}"/>
+          <path d="M0 201L286 0H298L0 204Z" fill="${color('ice')}" opacity=".017"/>
+          ${haze(282,47,29,142,.23)}
+          ${haze(14,409,21,110,.16)}
+          ${haze(149,9,151,25,.38)}
+          ${haze(151,453,151,39,.42)}
         </g>
-        ${copy('grip','translate(150 0)')}
-        ${copy('grip','translate(150 460) scale(1 -1)')}
-        ${copy('dock','translate(.7 74)')}
-        ${copy('dock','translate(1.8 345)')}
-        ${copy('dock','translate(298.5 205) scale(-.88 1)')}
-        ${[[14,14],[286,14],[16,445],[284,445]].map(([x,y],i) =>
-          copy('bolt',`translate(${x} ${y}) rotate(${[16,38,43,9][i]})`)).join('')}
-        ${copy('lamp','translate(52 8.2) scale(.95 .88)')}
-        ${copy('lamp','translate(247 8.2) scale(.95 .88)')}
-        ${copy('lamp','translate(292.5 141) rotate(90.26) scale(1.37 .72)')}
-        <g transform="translate(49 451)">
-          <rect x="-8" y="-2.15" width="16" height="4.3" rx="1.4" fill="${token('seal')}"/>
-          <ellipse rx="14" ry="5.6" fill="${paint('amber')}"/>
-          <rect x="-5" y="-.8" width="10" height="1.6" rx=".5" fill="${token('warm')}"/>
-          <path d="M-4.5 0H4.5" stroke="${token('spark')}" stroke-width=".72"/>
+
+        ${stroke(edge, color('blue'), 10, .03)}
+        ${stroke(edge, color('blue'), 5.2, .09)}
+        ${stroke(edge, paint('rim'), 1.36)}
+        ${stroke(guide, paint('rim'), .73, .79)}
+        ${stroke(inner, paint('rim'), .67, .65)}
+        ${stroke('M5 59V217M5 357V401M295 57V81L292 85V101M292 329V350L295 354V393',color('line'),.94,.79)}
+        ${stroke('M13 59V40L34 19M262 20H269L287 38V57M287 399V423L270 439H252M13 401V430L31 447H42',color('ice'),1.15,.84)}
+        ${stroke(etch,color('line'),.75)}
+        ${arc(corners,.92)}
+        ${arc('M6 32L26 12M274 14L294 34M295 376V388M295 424V427L284 438',.67)}
+        ${haze(10,28,26,27,.62)}
+        ${haze(289,29,26,29,.72)}
+        ${haze(295,382,11,44,.71)}
+        ${haze(5,179,6,93,.29)}
+        ${haze(28,454,31,12,.66)}
+        ${haze(276,445,27,15,.65)}
+        ${ticks(49,9,0)}${ticks(242,10,0)}${ticks(48,452,-1.9)}
+        ${ticks(7,66,90)}${ticks(297,362,90)}${ticks(7,395,90)}
+
+        <path d="M64 11L76 5H213L222 12Z" fill="${paint('ridge')}" opacity=".32"/>
+        ${stroke('M40 11L70 11L76 5H213L221 12H264',color('line'),.76,.8)}
+        ${stroke('M68 11H218',paint('ridge'),1.45,.96)}
+        ${haze(144,6,74,9,.73)}
+        ${haze(144,6,36,3.1,.91,'focus')}
+        ${arc('M132 6H156',.71)}
+
+        <g transform="translate(149 451) rotate(-1.86)">
+          ${haze(0,2,139,13,.58)}
+          ${haze(0,0,106,4.7,.88,'focus')}
+          ${haze(0,0,35,2.3,1,'focus')}
+          ${stroke('M-97 0H97',color('ice'),.75,.8)}
+          ${arc('M-23 0H23',.79)}
         </g>
-        ${repeat(8,i => `<path d="M${232+i*4} 454l2-5" stroke="${token('seal')}" stroke-width="1.8"/>
-          <path d="M${233+i*4} 454l2-5" stroke="${token('high')}" stroke-width=".55"/>`)}
       </g>
     </svg>`;
   };

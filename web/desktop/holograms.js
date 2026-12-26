@@ -21,35 +21,61 @@
   ]);
   const blur = '<filter id="@soft" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.3"/></filter>';
 
-  function core() {
-    return svg(100, 100, `<defs>
-        ${gradient('rim', [[0,'846344'],[15,'f4be70'],[26,'493332'],[48,'1c2231'],[68,'7e512f'],[80,'fbd18a'],[100,'37292e']], diagonal)}
-        ${gradient('plate', [[0,'090e1b'],[50,'17131b'],[76,'402623'],[86,'19141d'],[94,'0a0d17'],[100,'3a3031']])}
-        ${gradient('gold', [[0,'fff6c8'],[22,'ffc26c'],[48,'ffdc86'],[71,'bf6521'],[92,'ffcf72'],[100,'ffe9a5']], down)}
-        ${gradient('wing', [[0,'fac581'],[14,'ffe6a0'],[29,'e69238'],[44,'ffcc68'],[50,'b86525'],[58,'ffb642'],[82,'fff0ab'],[100,'b96628']], across)}
-        ${bloom('flash','ffce71','ff801d')}
-        ${blur}
-        <g id="@prism">
-          <path d="M47 16 17 68 25 65 47 30ZM53 16 83 68 75 65 53 30Z" fill="url(#@gold)"/>
-          <path d="M50 37 31 65 50 56 69 65Z M50 45 57 56 50 53 43 56Z" fill="url(#@wing)" fill-rule="evenodd"/>
-          <path d="M21 70 38 69 50 77 63 69 79 70 62 80 50 83 38 80Z" fill="url(#@wing)"/>
-        </g>
-      </defs>
-      <circle cx="50" cy="50" r="47.5" fill="#070d18" stroke="url(#@rim)" stroke-width="1.4"/>
-      <circle cx="50" cy="50" r="44.7" fill="url(#@plate)" stroke="url(#@rim)" stroke-width="1.4" stroke-dasharray="58.2 4 5 3" transform="rotate(-27 50 50)"/>
-      <circle cx="50" cy="50" r="41.4" stroke="#fdb54c" stroke-width="1.7" stroke-dasharray=".58 3.76" opacity=".48"/>
-      <path d="M11 49A39 39 0 0 1 37 13M63 13A39 39 0 0 1 89 49M33 85Q50 93 67 85" stroke="url(#@rim)" stroke-width="1.1"/>
-      <ellipse cx="50" cy="53" rx="43" ry="42" fill="url(#@flash)" opacity=".21"/>
-      <use href="#@prism" filter="url(#@soft)" stroke="#ff8119" stroke-width="1.6" opacity=".78"/>
-      <use href="#@prism" stroke="#ffb45a" stroke-width=".7"/>
-      <path d="M47 16 22 64 25 65 47 30ZM53 16 78 64 75 65 53 30Z" fill="#ffefa5" opacity=".52"/>
-      <path d="M19 65 47 17M53 17 81 65M33 63 50 37 67 63M22 70 38 69 50 77 63 69 78 70" stroke="#fff3b5" stroke-width="1.05"/>
-      <path d="M50 38 50 45 33 63ZM51 78 77 71 62 80 50 83Z" fill="#ffe2a1" opacity=".68"/>
-      <path d="M50 45 57 56 50 53 43 56ZM29 67 50 58 71 67 60 68 50 73 40 68Z" fill="#1e1416" opacity=".82"/>
-      <ellipse cx="50" cy="80" rx="17" ry="3.1" fill="url(#@flash)"/>
-      <ellipse cx="51.8" cy="19" rx="4.3" ry="9.4" fill="url(#@flash)" opacity=".78"/>`);
+  // 光导玻璃沿安装边缘发光，文字和交互全部保留在独立的网页控件中。
+  function frame(kind) {
+    const [w,h,d,rails] = {
+      title:[440,76,'M3 38 37 4H403L437 38 403 72H37Z','M7 38 36 9H86M354 9H404L433 38M35 66H150L158 71H282L290 66H405'],
+      key:[300,58,'M3 29 24 4H276L297 29 276 54H24Z','M9 29 25 10H72M228 10H275L291 29 275 48H228M72 48H25L9 29'],
+      bank:[620,98,'M4 23 24 5H571L615 87 608 94H22L4 76Z','M9 45V25L26 10H118M501 10H568L594 58M26 90H105M492 89H604'],
+      base:[760,99,'M4 80 39 4H721L756 80 742 94H18Z','M12 78 43 9H111M649 9H717L748 78M24 89H203M557 89H736'],
+      home:[156,102,'M4 15 16 3H140L152 15 119 96H37Z','M11 16 19 8H61M95 8H137L145 16M26 49 42 91H114L130 49']
+    }[kind];
+    const bright=kind==='key'||kind==='home';
+    const width=bright?1.7:1.1;
+    const shape=`<path id="@shape" d="${d}" vector-effect="non-scaling-stroke"/>`;
+    const face=svg(w,h,`<defs>${shape}
+      <linearGradient id="@glass" x2="0" y2="1">
+        <stop stop-color="var(--hud-sheen)"/><stop offset=".24" stop-color="var(--hud-glass)"/>
+        <stop offset=".68" stop-color="var(--hud-glass)"/><stop offset="1" stop-color="var(--hud-deep)"/>
+      </linearGradient>
+      <linearGradient id="@wire">
+        <stop stop-color="var(--hud-hot)"/><stop offset=".15" stop-color="var(--hud-edge)"/>
+        <stop offset=".39" stop-color="var(--hud-dim)"/><stop offset=".5" stop-color="var(--hud-hot)"/>
+        <stop offset=".61" stop-color="var(--hud-dim)"/><stop offset=".85" stop-color="var(--hud-edge)"/>
+        <stop offset="1" stop-color="var(--hud-hot)"/>
+      </linearGradient>
+      <radialGradient id="@focus"><stop stop-color="var(--hud-hot)"/><stop offset=".15" stop-color="var(--hud-edge)" stop-opacity=".78"/>
+        <stop offset="1" stop-color="var(--hud-edge)" stop-opacity="0"/></radialGradient>
+      <clipPath id="@clip"><use href="#@shape"/></clipPath>
+    </defs>
+    <use href="#@shape" stroke="var(--hud-dim)" stroke-width="4.5" opacity=".45" fill="var(--hud-glass)"/>
+    <use href="#@shape" stroke="url(#@wire)" stroke-width="${width}" fill="url(#@glass)"/>
+    <g clip-path="url(#@clip)">
+      <use href="#@shape" stroke="var(--hud-edge)" stroke-width="${bright?18:10}" opacity="${bright?.24:.09}"/>
+      <use href="#@shape" stroke="var(--hud-hot)" stroke-width="${bright?5:3}" opacity=".17"/>
+      <use href="#@shape" stroke="var(--hud-edge)" stroke-width=".85" opacity=".6" transform="translate(${w/2} ${h/2}) scale(${1-11/w} ${1-10/h}) translate(-${w/2} -${h/2})"/>
+      <path d="M0 0H${w}L0 ${h*.55}Z" fill="var(--hud-edge)" opacity=".045"/>
+      <path d="M${w*.17} 7h${w*.66}M${w*.17} ${h-8}h${w*.66}" stroke="var(--hud-edge)" stroke-width="2" stroke-dasharray="1 5" opacity=".42"/>
+    </g>
+    <path d="${rails}" stroke="var(--hud-edge)" stroke-opacity=".4" stroke-width="4"/>
+    <path d="${rails}" stroke="var(--hud-hot)" stroke-width="1.1" stroke-linejoin="round"/>
+    <ellipse cx="${w/2}" cy="4" rx="${w*.18}" ry="7" fill="url(#@focus)"/>
+    <ellipse cx="${w/2}" cy="${h-4}" rx="${w*.16}" ry="5" fill="url(#@focus)"/>`);
+    return face.replace('<svg ','<svg class="optic" preserveAspectRatio="none" ');
   }
 
+  function core() {
+    return svg(100,100,`<defs>
+      ${gradient('lumen',[[0,'fff9da'],[40,'ffcf69'],[85,'ffb742'],[100,'fff2ae']],down)}
+      ${bloom('ignite','ffd779','ff8800')}${blur}
+      <path id="@emblem" d="M50 10 89 78 50 58 11 78ZM50 31 29 62 50 51 71 62ZM50 63 78 78 50 90 22 78Z" fill-rule="evenodd"/>
+      </defs><ellipse cx="50" cy="55" rx="50" ry="46" fill="url(#@ignite)" opacity=".3"/>
+      <use href="#@emblem" fill="#ffa121" stroke="#ffaf41" stroke-width="2" filter="url(#@soft)"/>
+      <use href="#@emblem" fill="url(#@lumen)" stroke="#fff0c5" stroke-width="1.5"/>
+      <path d="M50 12V30M12 77 29 62M88 77 71 62M50 63V88" stroke="#ad6426" stroke-width="1.3"/>
+      <ellipse cx="50" cy="14" rx="17" ry="7" fill="url(#@ignite)"/>
+      <ellipse cx="50" cy="89" rx="28" ry="6" fill="url(#@ignite)"/>`);
+  }
   const symbols = [
     '<path d="M-16 15V3h6v12Zm12 0V-3h6v18Zm12 0V-9h6v24Z"/><path d="m-18-1 9-8 6 2 16-11m-6 0h6v6M-19 18h37" fill="none"/>',
     '<circle cx="-10" cy="-9" r="5.5"/><circle cx="11" cy="-6.5" r="4.8"/><path d="M-20 13V6q1-7 8-7h4l5 7h7v5H-7l-4-5v7Zm40 0V8q0-7-8-7H9L5 7v6Z"/>',
@@ -165,5 +191,5 @@
     </g>`);
   }
 
-  window.holograms = {core, folder, dial};
+  window.holograms = {core, folder, dial, frame};
 })();

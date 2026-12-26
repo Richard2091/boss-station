@@ -134,6 +134,26 @@
         ctx.fillStyle=dark?color:'#3485d3'; ctx.fillRect(x,y,size,size);
       }
     }
+    // 风挡内的远星只在重建静态背景时绘制，沿窗框边缘渐隐。
+    if(dark) {
+      const stars=generator(41897), bands=Array.from({length:12},()=>new Path2D());
+      for(let i=0;i<count;i++) {
+        const u=stars(), v=stars(), x=w*(.12+.76*u), y=h*(.06+.51*v);
+        const fade=Math.min(1,u*8,(1-u)*8,v*7,(1-v)*7);
+        const r=stars()**5;
+        const level=Math.floor(6*fade*(.25+.69*r));
+        bands[(i%5?0:6)+level].rect(x,y,.7+r,.7+r);
+        if(r>.969) {
+          ctx.globalAlpha=fade;
+          shine(ctx,x,y,3+r*4,'#96cbff',i%3===0);
+        }
+      }
+      bands.forEach((band,i)=>{
+        ctx.globalAlpha=(.5+i%6)/6;
+        ctx.fillStyle=i<6?'#8cbaff':'#effaff';
+        ctx.fill(band);
+      });
+    }
     ctx.globalAlpha=1;
   }
 
