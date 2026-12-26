@@ -42,7 +42,7 @@
     }
     ctx.fillStyle = dark ? 'rgba(56, 189, 248, 0.10)' : 'rgba(29, 78, 216, 0.06)';
     ctx.fill(dots);
-    ctx.strokeStyle = dark ? 'rgba(34, 211, 238, 0.16)' : 'rgba(29, 78, 216, 0.09)';
+    ctx.strokeStyle = dark ? 'rgba(58, 160, 255, 0.16)' : 'rgba(29, 78, 216, 0.09)';
     ctx.lineWidth = 0.8;
     ctx.stroke(crosses);
 
@@ -55,8 +55,8 @@
     const points = Array.from({length:count}, () => [rand()*w, rand()*h]);
     ctx.save();
     ctx.lineWidth=.75;
-    ctx.strokeStyle = dark ? '#2fbcd7' : '#2180a8';
-    ctx.fillStyle = dark ? '#6cecff' : '#2681a4';
+    ctx.strokeStyle = dark ? '#429cfa' : '#2180a8';
+    ctx.fillStyle = dark ? '#89d2ff' : '#2681a4';
     for (let i=0; i<count; i++) {
       const [x, y]=points[i];
       const weight = (dark ? 1 : .62) * (Math.abs(.5 - x/w)<.2 || y/h<.30 || y/h>.75 ? 1 : .55);
@@ -127,7 +127,7 @@
         ctx.setTransform(scale, 0, 0, scale, 0, 0);
         for (const m of motes) {
           const alpha = 0.06 + 0.12 * (0.5 + 0.5 * Math.sin(m.phase + elapsed * m.speed));
-          const color = m.amber ? `rgba(245, 158, 11, ${alpha})` : `rgba(34, 211, 238, ${alpha})`;
+          const color = m.amber ? `rgba(245, 158, 11, ${alpha})` : `rgba(58, 160, 255, ${alpha})`;
           const glowR = m.r * 4.2;
           const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, glowR);
           g.addColorStop(0, color);
@@ -163,13 +163,13 @@
         base.setTransform(scale, 0, 0, scale, 0, 0);
         if (dark) {
           const bg = base.createLinearGradient(0, 0, 0, h);
-          bg.addColorStop(0, view==='holo'?'#031824':'#061426');
-          bg.addColorStop(0.55, view==='holo'?'#010c15':'#04101d');
-          bg.addColorStop(1, '#010b14');
+          bg.addColorStop(0, view==='holo'?'#03122c':'#061426');
+          bg.addColorStop(0.55, view==='holo'?'#01091b':'#04101d');
+          bg.addColorStop(1, '#010717');
           base.fillStyle = bg;
           base.fillRect(0, 0, w, h);
-          wash(base, w * 0.5, h * 0.49, w * 0.39, h * 0.56, 'rgba(11, 163, 196, 0.15)');
-          wash(base, w * 0.5, -h * 0.05, w * 0.54, h * 0.40, 'rgba(34, 211, 238, 0.085)');
+          wash(base, w * 0.5, h * 0.49, w * 0.39, h * 0.56, 'rgba(16, 105, 237, 0.15)');
+          wash(base, w * 0.5, -h * 0.05, w * 0.54, h * 0.40, 'rgba(58, 160, 255, 0.085)');
           wash(base, w * 0.86, h * 0.24, w * 0.30, h * 0.34, 'rgba(29, 78, 216, 0.06)');
           wash(base, w * 0.14, h * 0.24, w * 0.30, h * 0.34, 'rgba(29, 78, 216, 0.06)');
           if(view!=='panel') drawStarfield(base, w, h);

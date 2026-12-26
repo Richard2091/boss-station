@@ -1,4 +1,4 @@
-/* 长页的首屏、分区导航和仪表。业务字段及写入边界沿用原版长页。 */
+/* 总览、底部导航和仪表。 */
 'use strict';
 (() => {
   const $ = id => document.getElementById(id);
@@ -10,6 +10,7 @@
   })[c]);
   const quantity = n => Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 8 });
   const paths = {
+    home:'M2 11 12 2l10 9M5 9v12h5v-7h4v7h5V9',
     calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4m10-4v4M3 10h18M8 14h.01m3.99 0h.01m3.99 0h.01M8 17h.01m3.99 0h.01m3.99 0h.01',
     brief:'M6 6V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v14a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V8h4v10M9 7h7v4H9zM9 15h7M9 18h5',
     command:'M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3Z',
@@ -67,7 +68,7 @@
     const items = [...nav.querySelectorAll('a')];
     const board = $('sec-hero');
     let stopWorld, stopBusiness, focusMonth, selectedMetric = 0;
-    let previousSection = -1, progressFrame = 0, manualPause = false;
+    let manualPause = false;
     const dialogs = ['hubDialog','briefDialog','itemDialog'].map($);
     const sourceNames = {indonesia:'印尼',global:'全球',china:'中国',property:'地产',mining:'矿产',policy:'政策',fx:'汇率',chamber:'侨社',other:'其他'};
 
@@ -86,43 +87,67 @@
       if (!motion.matches && board.getBoundingClientRect().bottom>0)
         board.animate?.([{opacity:.6},{opacity:1}],{duration:320,easing:'ease-out'});
     }
-    function toggleNav(value) {
-      nav.classList.toggle('expanded',value);
-      $('showNav').setAttribute('aria-expanded',String(value));
-      $('showNav').setAttribute('aria-label',value?'收起分区导航':'展开分区导航');
-    }
     function toggleSettings(value) {
       settings.hidden=!value;
       $('settingsBtn').setAttribute('aria-expanded',String(value));
     }
-    function dismissMenus() { toggleSettings(false); toggleNav(false); }
-    function syncScroll() {
-      progressFrame=0;
-      const bar = $('top').getBoundingClientRect().bottom;
-      const max = document.documentElement.scrollHeight - innerHeight;
-      let index=0;
-      for (let i=1;i<sections.length;i++) {
-        if(sections[i].getBoundingClientRect().top>bar+Math.min(innerHeight*.20,150)) break;
-        index=i;
+    function dismissMenus() { toggleSettings(false); }
+    if ('scrollRestoration' in history) history.scrollRestoration='manual';
+    const main = document.querySelector('main');
+    const cursor = document.createElement('span');
+    cursor.className='nav-light';
+    cursor.setAttribute('aria-hidden','true');
+    nav.append(cursor);
+    let current, entrance;
+    function showPage(id, navigate=false) {
+      const target = $(id);
+      const page = target?.closest('main > section') || board;
+      const active = items.find(link=>link.hash==='#'+page.id);
+      if (navigate && location.hash!=='#'+id) history.pushState(null,'','#'+id);
+      const index = items.indexOf(active);
+      const previous = current;
+      current = index;
+      const start = previous !== undefined && previous !== index && !motion.matches
+        ? cursor.getBoundingClientRect() : null;
+      cursor.getAnimations().forEach(animation=>animation.cancel());
+      cursor.style.gridColumn = (index+1)+' / span 1';
+      if(start?.width) {
+        const end = cursor.getBoundingClientRect();
+        const dx = start.left + (start.width-end.width)/2 - end.left;
+        if(Math.sign(index-4)!==Math.sign(previous-4)) {
+          cursor.animate([{opacity:0,transform:'scaleX(.1)'},{opacity:1,transform:'none'}],{duration:320,easing:'ease-out'});
+        } else cursor.animate([{transform:'translateX('+dx+'px) scaleX('+(start.width/end.width)+')'},
+          {transform:'translateX('+dx*.32+'px) scaleX(1.45)',offset:.38},
+          {transform:'none'}],{duration:340,easing:'cubic-bezier(.22,.64,.25,1)'});
       }
-      if (max>0 && window.scrollY>=max-3) {
-        const selected=sections.findIndex(s=>'#'+s.id===location.hash);
-        index=selected>0 && sections[selected].getBoundingClientRect().top>=bar-1 ?
-          selected : sections.length-1;
+      const changed = previous !== undefined && index !== previous;
+      sections.forEach(section=>section.hidden=section!==page);
+      $('ticker').hidden=page!==board;
+      document.querySelector('.foot').hidden=page.id!=='sec-audit';
+      items.forEach(link=>{
+        if(link===active) link.setAttribute('aria-current','page');
+        else link.removeAttribute('aria-current');
+      });
+      $('pageName').textContent=active.title;
+      main.scrollTop=0;
+      if(target && target!==page && page.contains(target)) {
+        main.scrollTop=target.getBoundingClientRect().top-main.getBoundingClientRect().top-12;
       }
-      if (index!==previousSection) {
-        items.forEach(item=>item.removeAttribute('aria-current'));
-        items[index].setAttribute('aria-current','location');
-        previousSection=index;
+      if(navigate) page.focus({preventScroll:true});
+      if(changed) {
+        entrance?.cancel();
+        if(!motion.matches) {
+          const direction = Math.sign(index-previous);
+          const easing = 'cubic-bezier(.2,.75,.25,1)';
+          entrance = page.animate([
+            {opacity:.45,transform:'translateX('+direction*12+'px)'},
+            {opacity:1,transform:'none'}
+          ],{duration:240,easing});
+          $('pageName').animate([{opacity:.4},{opacity:1}],{duration:280,easing});
+        }
       }
-      $('top').style.setProperty('--read',max>0 ? Math.min(1,Math.max(0,window.scrollY/max)) : 0);
-      document.body.classList.toggle('beyond-top',scrollY > Math.max(260,board.offsetHeight*.72));
     }
-    function queueScroll() { if (!progressFrame) progressFrame = requestAnimationFrame(syncScroll); }
-    window.addEventListener('scroll',queueScroll,{passive:true});
-    window.addEventListener('hashchange',queueScroll);
-    window.addEventListener('resize',queueScroll,{passive:true});
-    new ResizeObserver(queueScroll).observe(document.querySelector('main'));
+    window.addEventListener('hashchange',()=>showPage(location.hash.slice(1)));
     small.addEventListener('change',dismissMenus);
 
     function status(ok) {
@@ -372,8 +397,7 @@
     });
     document.addEventListener('click',event=>{
       const button=event.target.closest('button,a');
-      const menuToggle=button===$('showNav'), configToggle=button===$('settingsBtn');
-      if(!menuToggle)toggleNav(false);
+      const configToggle=button===$('settingsBtn');
       if(!configToggle && (!event.target.closest('#preferences') || button?.matches('#replay,#fullscreen,[data-open],[data-command],a')))toggleSettings(false);
       if (event.target.matches('.board-dialog[open]')) {
         const r=event.target.getBoundingClientRect();
@@ -381,7 +405,7 @@
           event.target.close();
       }
       if(!button)return;
-      if(menuToggle)toggleNav(!nav.classList.contains('expanded'));
+
       if(configToggle)toggleSettings(settings.hidden);
       const data=button.dataset;
       if(data.look && data.look!==root.dataset.view)setLook(data.look);
@@ -404,18 +428,16 @@
       }
       if(button.matches('a[href^="#"]')) {
         const target=$(button.hash.slice(1));
-        if(target) {
+        if(target?.closest('main > section') && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+          event.preventDefault();
           button.closest('dialog')?.close();
-          if(!target.hasAttribute('tabindex'))target.tabIndex=-1;
-          target.focus({preventScroll:true});
+          showPage(target.id,true);
         }
       }
     });
     document.addEventListener('keydown',e=>{
       if(e.key==='Escape' && !settings.hidden) {
         toggleSettings(false); $('settingsBtn').focus();
-      } else if(e.key==='Escape' && nav.classList.contains('expanded')) {
-        toggleNav(false); $('showNav').focus();
       }
     });
     document.addEventListener('focusin',e=>{
@@ -432,9 +454,8 @@
     window.mountAtmosphere($('atmosphere'));
     settings.querySelectorAll('[data-look]').forEach(el=>el.setAttribute('aria-pressed',String(root.dataset.view===el.dataset.look)));
     placeGlobe();
-    syncScroll();
-    return {renderOverview, visualMetrics, mountMetricGlobe, status, showItem};
+    showPage(location.hash.slice(1));
+    return {showPage, renderOverview, visualMetrics, mountMetricGlobe, status, showItem};
   }
   window.mountCockpit=mount;
 })();
-

@@ -1281,10 +1281,6 @@
   }
   function revealAll() {
     document.body.classList.add('board-ready');
-    const secs = document.querySelectorAll('main > section.block');
-    if (RM || !('IntersectionObserver' in window) || secs[0]?.classList.contains('reveal')) return;
-    const io = new IntersectionObserver((ents) => ents.forEach(en => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } }), { threshold:.01, rootMargin:'0px 0px 12% 0px' });
-    secs.forEach(s=>{s.classList.add('reveal');io.observe(s);});
   }
 
   // ---------------------------------------------------------------- 交互：光晕 / 倾斜 / 命令面板
@@ -1297,14 +1293,14 @@
     c.style.setProperty('--my', `${e.clientY - r.top}px`);
   }, { passive: true });
 
-  const jump = (id) => () => document.getElementById(id)?.scrollIntoView({ behavior: RM ? 'auto' : 'smooth' });
+  const jump = id => () => cockpit.showPage(id,true);
   const toggleFull = async () => {
     try { if (document.fullscreenElement) await document.exitFullscreen(); else await document.documentElement.requestFullscreen?.(); }
     catch { toast('无法切换全屏显示'); }
   };
   const SAY = ['今天有什么新闻？', '有哪些最新行情？', '商会这周有什么事？', '谁最近给我发过消息？', '今天有什么要紧事？', '帮我添加日程', '这周怎么安排？', '我还有哪些待办？', '帮我拟一段回复', '给我今天的晨报', '接入经营数据', '群里谁提到回款？'];
   const CMDS = [
-    { g: '跳转', t: '顶部', run: jump('sec-hero') },
+    { g: '跳转', t: '今日总览', run: jump('sec-hero') },
     { g: '跳转', t: '为您做了什么（本机记录 / 专家团队）', run: jump('sec-value') },
     { g: '跳转', t: '今日议程（日程时间轴 / 待办）', run: jump('sec-agenda') },
     { g: '跳转', t: '情报雷达（要闻 / 行情 / 关注分布）', run: jump('sec-intel') },
@@ -1390,16 +1386,12 @@
     try { wantBoot = wantBoot && !sessionStorage.getItem('bw_booted'); } catch {}
     if (wantBoot) { $('boot').hidden = false; }
     await Promise.all([refresh(), loadTeam()]);
-    // 来自旧书签的分项页仍能到达，长页的顶部及八个锚点始终留在原页。
+    // 来自旧书签的分项页仍能到达，保留总览与八个业务页的旧链接。
     if(S.ov?.local_only && /^#(feed|agenda|intel|metrics|knowledge|drafts|team|audit)(?:[?]|$)/.test(location.hash)) {
       location.replace('/details.html'+location.hash);
       return;
     }
     if (wantBoot) boot(false); else revealAll();
-    if(location.hash) {
-      const anchor = document.getElementById(location.hash.slice(1));
-      if(anchor) requestAnimationFrame(()=>anchor.scrollIntoView({behavior:'instant'}));
-    }
     setInterval(() => refresh(), 15000);
     setInterval(loadTeam, 300000);
 

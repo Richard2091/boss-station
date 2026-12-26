@@ -1,0 +1,239 @@
+/* 总览和八个业务分区共用同一套光学边框。颜色只在内容区内生效。 */
+main > .block, .overview > :is(.home-top, .wing, .projection) {
+  --ink: #edf6ff;
+  --ink-2: #c0daf6;
+  --ink-3: #94b3d6;
+  --text: var(--ink-2);
+  --muted: var(--ink-3);
+  --cyan: #7bd0ff;
+  --accent: #48b9ff;
+  --panel: #020c20eb;
+  --panel-2: #082347e6;
+  --panel-solid: #06162e;
+  --surface-solid: var(--panel-solid);
+  --line: #58abff38;
+  --line-2: #5cbaff65;
+  --rim: #76ccffcf;
+  --fill-1: #398efa0d;
+  --fill-2: #328eff22;
+  --glow: #309fff20;
+  --cyan-a: #319fff48;
+  --shine: #e1faff;
+  --bloom: #167dff73;
+  --frame-opacity: .79;
+  color: var(--ink);
+}
+
+/* 固定四角与刻线的宽度，只伸展中段，避免在宽屏上把折角拉平。 */
+main {
+  --frame-art: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120' fill='none'>\
+    <path stroke='%235ebcff' opacity='.54' d='M1 20L20 1H108L119 12V100L100 119H12L1 108Z'/>\
+    <path stroke='%2397e5ff' stroke-width='1.6' d='M1 31V20L20 1H43M94 1H108L119 12V20M119 86V100L100 119H77M26 119H12L1 108V99'/>\
+    <path stroke='%2348acff' opacity='.85' d='M5 33V24L24 5H35M115 87V96L96 115H85'/>\
+    <circle cx='24' cy='5' r='2' fill='%23c6faff'/><circle cx='96' cy='115' r='2' fill='%23c6faff'/>\
+  </svg>");
+}
+
+[data-theme="light"] main > .block,
+[data-theme="light"] .overview > :is(.home-top, .wing, .projection) {
+  --ink: #092540;
+  --ink-2: #294766;
+  --ink-3: #415c79;
+  --cyan: #005eae;
+  --accent: #0066ba;
+  --panel: #f3f9fff5;
+  --panel-2: #e3effcf5;
+  --panel-solid: #f5faff;
+  --line: #1966ac33;
+  --line-2: #1b67a864;
+  --rim: #146cb7b8;
+  --fill-1: #1c72ce09;
+  --fill-2: #1c72ce16;
+  --glow: #1374df12;
+  --cyan-a: #1473ce2e;
+  --shine: #237cc1;
+  --bloom: transparent;
+  --frame-opacity: .64;
+}
+
+/* 数据卡片、两侧仪表及仪表视图的计数器。装饰层不拦截按钮和图表操作。 */
+main .block .card,
+.overview .wing:not(.central-wing),
+[data-view="panel"] .overview :is(.central-wing, .stat) {
+  --frame-size: 28px;
+  --frame-cut: 18px;
+  --frame-short: 12px;
+  --light-x: 29%;
+  --light-y: 74%;
+  --light-width: min(34%, 180px);
+  --frame-shape: polygon(0 var(--frame-cut), var(--frame-cut) 0,
+    calc(100% - var(--frame-short)) 0, 100% var(--frame-short),
+    100% calc(100% - var(--frame-cut)), calc(100% - var(--frame-cut)) 100%,
+    var(--frame-short) 100%, 0 calc(100% - var(--frame-short)));
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--frame-shape);
+  background:
+    radial-gradient(ellipse var(--light-width) 24px at var(--light-x) 0, var(--bloom), transparent 78%),
+    radial-gradient(ellipse var(--light-width) 16px at calc(100% - var(--light-x)) 100%, var(--cyan-a), transparent),
+    linear-gradient(115deg, var(--fill-2), transparent 36%),
+    linear-gradient(var(--panel-2), var(--panel) 32%, var(--panel) 80%, var(--panel-2));
+  box-shadow: inset 0 0 28px var(--glow);
+}
+
+main .block .card::before,
+.overview .wing:not(.central-wing)::before,
+[data-view="panel"] .overview :is(.central-wing, .stat)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  clip-path: none;
+  opacity: var(--frame-opacity);
+  border: 0 solid transparent;
+  border-image: var(--frame-art) 32 / var(--frame-size) stretch;
+  background:
+    linear-gradient(90deg, transparent, var(--accent) 24%, var(--shine) 47% 53%, var(--accent) 76%, transparent) var(--light-x) 1px / var(--light-width) 2px,
+    linear-gradient(90deg, transparent, var(--shine), transparent) var(--light-x) 5px / 13% 1px,
+    repeating-linear-gradient(120deg, var(--rim) 0 2px, transparent 2px 5px) right 32px top 3px / 22px 3px,
+    linear-gradient(transparent, var(--shine), transparent) 1px var(--light-y) / 2px 24%,
+    linear-gradient(transparent, var(--shine), transparent) right 1px top calc(100% - var(--light-y)) / 2px 24%,
+    linear-gradient(90deg, transparent, var(--cyan), var(--shine), var(--accent), transparent) right var(--light-x) bottom 1px / var(--light-width) 2px;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 3px var(--bloom));
+}
+
+[data-theme="light"] main .block .card::before,
+[data-theme="light"] .overview .wing:not(.central-wing)::before,
+[data-theme="light"][data-view="panel"] .overview :is(.central-wing, .stat)::before {
+  filter: brightness(.68) saturate(1.28);
+}
+
+main .block .card:is(:hover, :focus-within),
+main .overview .wing, main .overview .stat:is(:hover, :focus-visible) {
+  --frame-opacity: 1;
+}
+main .block .card:hover {
+  box-shadow: inset 0 0 36px var(--fill-2);
+}
+main .block .card.metric-face[aria-pressed="true"] {
+  --frame-opacity: 1;
+  box-shadow: inset 0 -4px var(--tone), inset 0 -30px 32px var(--cyan-a);
+}
+main .block .card:is(.tile, .metric-face),
+[data-view="panel"] .overview .stats .stat {
+  --frame-size: 18px;
+  --frame-cut: 11px;
+  --frame-short: 7px;
+  --light-width: 28%;
+}
+
+/* 全息视图的中央投影保持通透，两侧预览内给光条留出间距。 */
+[data-view="holo"] .overview .wing:not(.central-wing) {
+  padding: 3px clamp(12px, 1.12vw, 28px) 12px;
+}
+.overview .wing.metrics-wing, main .block .card:nth-child(even) {
+  --light-x: 61%;
+  --light-y: 32%;
+}
+.overview .wing-head::before, .block .card-head::after {
+  background: linear-gradient(90deg, var(--shine), var(--accent) 65%, transparent);
+  box-shadow: 0 0 8px var(--bloom);
+}
+.overview .wing-head, .block .card-head {
+  background-image: linear-gradient(90deg, var(--fill-2), transparent 82%);
+  background-size: 100% 1px;
+  background-position: bottom;
+  background-repeat: no-repeat;
+}
+.block .block-head::after {
+  height: 3px;
+  background:
+    repeating-linear-gradient(120deg, var(--rim) 0 2px, transparent 2px 5px) left center / 25px 3px no-repeat,
+    linear-gradient(90deg, var(--cyan), var(--line-2) 18%, transparent) right center / calc(100% - 32px) 1px no-repeat;
+}
+.block :is(.vc-cell, .cap) {
+  border-color: var(--line-2);
+  background: linear-gradient(135deg, var(--fill-2), var(--fill-1));
+  clip-path: var(--cut);
+}
+
+/* 短横条使用单独的内嵌切角，保留原有按钮扫光及计数刻度。 */
+[data-view="holo"] .overview .headline-list, .overview .hero-actions .brief-cta {
+  --bevel: polygon(0 35%, 11px 0, calc(100% - 11px) 0, 100% 35%,
+    100% 65%, calc(100% - 11px) 100%, 11px 100%, 0 65%);
+  isolation: isolate;
+  clip-path: var(--bevel);
+  color: var(--ink);
+  border: 0;
+  background: linear-gradient(110deg, var(--cyan), var(--accent) 16%, var(--shine) 50%, var(--accent) 84%, var(--cyan));
+}
+[data-view="holo"] .overview .headline-list::before, .overview .hero-actions .brief-cta::before {
+  content: "";
+  display: block;
+  position: absolute;
+  z-index: -1;
+  inset: 1.5px;
+  clip-path: var(--bevel);
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent 16%, var(--rim), transparent 84%) center top 2px / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent 16%, var(--rim), transparent 84%) center bottom 2px / 100% 1px no-repeat,
+    linear-gradient(var(--panel-2), var(--panel-solid));
+  box-shadow: inset 0 0 13px var(--cyan-a);
+}
+.overview .hero-actions .brief-cta::before {
+  box-shadow: inset 0 0 13px var(--accent), inset 0 0 26px var(--cyan-a);
+}
+.overview .hero-actions .brief-cta:focus-visible,
+[data-view="holo"] .overview .headline-list :focus-visible {
+  outline-offset: -5px;
+}
+[data-theme="dark"] .overview :is(#greet, .wing-head h2, .stat strong b, .brief-cta),
+[data-theme="dark"] .block :is(.card-head h3, .block-head h2, .vc-big b, .metric-face strong) {
+  text-shadow: 0 0 6px #519bff5c, 0 0 17px #167dff45;
+}
+[data-theme="dark"] .overview .hero-actions {
+  filter: drop-shadow(0 0 6px #1686ff66);
+}
+[data-view="holo"] .overview .stat::after {
+  filter: drop-shadow(0 0 3px var(--bloom));
+}
+@media (max-width: 1199px) {
+  [data-view="holo"] .overview .wing:not(.central-wing) { padding-inline: 11px }
+}
+
+@media (forced-colors: active) {
+  main .block .card, main .overview .wing, main .overview .stat, main .overview .hero-actions .brief-cta {
+    clip-path: none;
+    border: 1px solid CanvasText;
+  }
+}
+[data-theme=dark] main .block .card,
+[data-theme=dark] .overview .wing:not(.central-wing),
+[data-theme=dark][data-view=panel] .overview :is(.central-wing,.stat) {
+  background:radial-gradient(ellipse 85% 42% at 8% 0,#188cff22,transparent),linear-gradient(125deg,#08285077,#03132b99 54%,#07285266);
+  box-shadow:inset 0 0 26px #087dff0d;
+}
+[data-theme=dark] main .block .card::before,
+[data-theme=dark] .overview .wing:not(.central-wing)::before,
+[data-theme=dark][data-view=panel] .overview :is(.central-wing,.stat)::before {
+  background:linear-gradient(90deg,transparent,#93eaff,transparent) var(--light-x) top / 26% 1px no-repeat,
+    linear-gradient(transparent,#6cdfff,transparent) right var(--light-y) / 1px 29% no-repeat;
+  filter:drop-shadow(0 0 4px #259bff99)
+}
+[data-theme=dark] .overview .hero-actions .brief-cta::before,
+[data-theme=dark][data-view=holo] .overview .headline-list::before {inset:1px;background:linear-gradient(0deg,#0b3560,#031730);box-shadow:inset 0 0 14px #299bff38}
+@media (prefers-reduced-motion:no-preference) {
+  [data-theme=dark] .board-ready main .block .card::before,
+  [data-theme=dark] .board-ready .overview .wing:not(.central-wing)::before {
+    animation:frame-light .86s cubic-bezier(.22,.7,.28,1) backwards;
+  }
+  @keyframes frame-light {
+    from {background-position:-36% top,right -42%}
+    to {background-position:var(--light-x) top,right var(--light-y)}
+  }
+}

@@ -183,13 +183,13 @@ class Dashboard:
         check(not self.errors, f"看板运行异常 {self.errors}")
 
     def long_page(self, *, samples=False):
-        """验收默认入口、长页数据、锚点和两种首屏布局。与分项页使用独立的浏览器存储。"""
+        """验收默认入口、主入口数据、锚点和两种首屏布局。与分项页使用独立的浏览器存储。"""
         p = self.page.context.browser.new_page(viewport={"width": 1440, "height": 900},
                                                locale="zh-CN", reduced_motion="reduce")
         p.set_default_timeout(15000)
         p.add_init_script(CLIPBOARD)
-        p.on("pageerror", lambda error: self.errors.append(f"长页 {error}"))
-        p.on("response", lambda r: self.errors.append(f"长页 {r.status} {r.url}") if r.status >= 400 else None)
+        p.on("pageerror", lambda error: self.errors.append(f"主入口 {error}"))
+        p.on("response", lambda r: self.errors.append(f"主入口 {r.status} {r.url}") if r.status >= 400 else None)
         p.on("request", lambda r: self.errors.append("本机版尝试请求未启用的消息通道")
              if "/api/wechat/" in r.url else None)
         p.route("**/*", self.local_request)
@@ -201,14 +201,17 @@ class Dashboard:
             p.goto(self.origin + "/", wait_until="load")
             expect(find("#onlineLabel")).to_have_text("本机已连接")
             expect(find("#sec-hero")).to_have_attribute("aria-busy", "false")
-            expect(find("#team .mem").first).to_be_visible()
+            active("hero")
 
         def go(key):
-            if find("#showNav").is_visible():
-                find("#showNav").click()
+            find(f'#boardNav a[href="#sec-{key}"]').click()
+            active(key)
+
+        def active(key):
             target = "#sec-" + key
-            find(f'#boardNav a[href="{target}"]').click()
-            expect(find("#boardNav [aria-current]")).to_have_attribute("href", target)
+            expect(find("main > section:visible")).to_have_attribute("id", target[1:])
+            check(p.evaluate("window.scrollY") == 0, f"切换到 {key} 时整页滚动")
+            expect(find("#boardNav [aria-current=page]")).to_have_attribute("href", target)
             expect(find(target)).to_be_in_viewport()
             check(find(target).bounding_box()["y"] >= find("#top").bounding_box()["height"] - 2,
                   f"{key} 被固定栏遮挡")
@@ -219,33 +222,47 @@ class Dashboard:
             sizes = p.evaluate("""() => {
                 const rect=sel=>document.querySelector(sel)?.getBoundingClientRect();
                 const actual=document.documentElement;
-                const globe=rect('#globe'), stage=rect('#businessGlobe'), bar=rect('.action-bar');
+                const globe=rect('#globe'), bar=rect('.action-bar');
                 const mini=rect('.boss-trends__minis'), chart=rect('.metric-preview .boss-trends__chart');
                 const nav=rect('#boardNav');
+                const visible=[...document.querySelectorAll('#boardNav a')].filter(el=>{
+                    const b=el.getBoundingClientRect();
+                    return b.width && b.height && b.left>=-1 && b.right<=innerWidth+1 &&
+                        b.top>=0 && b.bottom<=innerHeight+1 &&
+                        el.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2));
+                });
                 const buttons=[...document.querySelectorAll('#boardNav a, .action-bar a, .action-bar button, .calendar-line button, .stat>span:first-child')];
                 const overflow=buttons.filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+1);
-                return [actual.scrollWidth,actual.scrollHeight,globe.width,globe.height,stage?.height||0,
-                    bar.bottom,mini&&chart?mini.top-chart.bottom:null,nav.height,
+                return [actual.scrollWidth,actual.scrollHeight,globe.width,globe.height,visible.length,
+                    bar.bottom,mini&&chart?mini.top-chart.bottom:null,nav.top,
                     overflow.map(el=>el.innerText),chart?.height||0];
             }""")
-            sw, sh, gw, gh, second, bottom, gap, nav, overflow, plot = sizes
-            check(sw <= width+1 and height < sh < 30000, f"长页{view} {width} 滚动范围异常 {sizes}")
-            check(min(gw, gh) > 120 and second < 1000, f"长页画布尺寸错误 {sizes}")
-            check((width <= 980) == (nav == 0), f"长页{view} {width} 导航显示状态错误")
+            sw, sh, gw, gh, visible, bottom, gap, nav_top, overflow, plot = sizes
+            check(sw <= width+1 and sh <= height+1, f"主入口{view} {width} 滚动范围异常 {sizes}")
+            check(min(gw, gh) > 120, f"主入口画布尺寸错误 {sizes}")
+            check(visible == 9 and nav_top > height * .7, f"主入口{view} {width} 导航显示状态错误")
             if width >= 1200:
-                check(bottom <= height+1, f"桌面首屏超出一屏 {sizes}")
-            check(not overflow, f"长页{view} {width} 操作或标签溢出 {overflow}")
+                check(bottom <= nav_top+1, f"桌面首页被底栏遮挡 {sizes}")
+            check(not overflow, f"主入口{view} {width} 操作或标签溢出 {overflow}")
             if samples:
-                check(0 < second and plot >= 90 and gap is not None and gap >= 0,
-                      f"长页{view} {width} 经营读数重叠或画布未绘制 {sizes}")
+                check(plot >= 90 and gap is not None and gap >= 0,
+                      f"主入口{view} {width} 经营读数重叠或画布未绘制 {sizes}")
+                go("metrics")
+                second = find("#businessGlobe").bounding_box()["height"]
+                check(0 < second < 1000, f"经营指标{view} {width} 画布高度错误 {second}")
+                go("hero")
 
         try:
             open_board()
             expect(find("html")).to_have_attribute("data-view", "holo")
             expect(find("main > section")).to_have_count(9)
             check(find("main > section").evaluate_all("els=>els.map(el=>el.id)") ==
-                  ["sec-" + key for key in sections], "长页标题分区顺序错误")
-            expect(find("#boardNav a")).to_have_text(["顶部"] + [f"{i:02d}{s}" for i, s in enumerate(titles, 1)])
+                  ["sec-" + key for key in sections], "主入口标题分区顺序错误")
+            nav_order = sections[1:5] + ["hero"] + sections[5:]
+            check(find("#boardNav a").evaluate_all("els=>els.map(el=>el.hash)") ==
+                  ["#sec-" + key for key in nav_order], "底部九项导航顺序错误")
+            expect(find("#boardNav")).to_have_css("position", "fixed")
+            expect(find("#boardNav a")).to_have_text("团队 日程 情报 消息 首页 闸门 经营 决策 留痕".split())
             expect(find(".block-head h2")).to_have_text([f"{i:02d}{s}" for i, s in enumerate(titles, 1)])
             expect(find(".stat>span:first-child")).to_have_text(["本次守护已读消息", "筛出的要紧事项", "待您确认的草稿", "今日日程"])
             expect(find(".stat strong b")).to_have_text(["—", "0", "1" if samples else "0", "2" if samples else "0"])
@@ -271,6 +288,7 @@ class Dashboard:
                 find("#intelPreview [data-news]").first.click()
                 expect(find("#itemBody")).to_contain_text("虚构资料")
                 p.keyboard.press("Escape")
+                go("metrics")
                 expect(find(".metric-face")).to_have_count(2)
                 expect(find("#analyticsPlot [data-secondary]")).to_have_count(0)
                 expect(find("#analyticsPlot .boss-trends__main circle")).to_have_count(3)
@@ -291,10 +309,12 @@ class Dashboard:
                 p.wait_for_function("window.copied==='帮我添加日程'")
             for key in sections[1:]+["hero"]:
                 go(key)
+                if key == "value":
+                    expect(find("#team .mem").first).to_be_visible()
             p.keyboard.press("Control+k")
             find("#paletteInput").fill("留痕与能力")
             find("#paletteInput").press("Enter")
-            expect(find('#boardNav [aria-current]')).to_have_attribute("href", "#sec-audit")
+            active("audit")
             go("hero")
             find("#settingsBtn").click()
             find("#themeBtn").click()
@@ -312,15 +332,16 @@ class Dashboard:
                 expect(find("#globe")).to_have_attribute("data-mode", "holo" if mode == "holo" else "radar")
                 for width, height in [(1920,1080), (1366,768), (1280,720), (1024,768), (820,1180), (390,844), (320,700)]:
                     layout(mode, width, height)
-                go("metrics")
-                go("hero")
+                for key in sections[1:] + ["hero"]:
+                    go(key)
                 p.set_viewport_size({"width": 1440, "height": 900})
+            go("agenda")
             find('#sec-agenda .section-action').click()
             expect(find("#navigation [aria-current]")).to_have_attribute("data-page", "agenda")
             find("#top .brand").click()
             expect(find("#onlineLabel")).to_have_text("本机已连接")
             check(not self.errors, f"页面异常 {self.errors}")
-            print("通过顶部与八个分区、切换视图、弹窗、命令面板和七档宽度检查" +
+            print("通过底部九项导航和单区切换、切换视图、弹窗、命令面板和七档宽度检查" +
                   ("（虚构样本）" if samples else "（空数据）"), flush=True)
         finally:
             p.close()

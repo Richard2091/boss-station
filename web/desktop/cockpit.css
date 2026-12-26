@@ -1,4 +1,4 @@
-/* 顶部总览。长页各区复用相同信息源，切换样式无须刷新资料。 */
+/* 总览和业务页复用同一数据源。 */
 .skip-main { position:fixed; z-index:120; left:15px; top:-90px; padding:10px; background:var(--pop-bg) }
 .skip-main:focus { top:10px }
 .topbar {
@@ -6,30 +6,15 @@
   height:var(--bar); padding-inline:clamp(16px,1.45vw,40px); border-bottom:1px solid var(--line-2);
   background:var(--topbar-bg); white-space:nowrap;
 }
-.read-progress { position:absolute; pointer-events:none; width:100%; bottom:-1px; left:0; height:2px; transform-origin:left; transform:scaleX(var(--read,0)); background:var(--cyan); box-shadow:0 0 8px var(--cyan) }
 .brand { display:flex; gap:.78vw; align-items:center; min-width:0; color:var(--ink); font-size:clamp(19px,1.45vw,36px); letter-spacing:.03em }
 .brand strong { max-width:7em; text-overflow:ellipsis; overflow:hidden }
 .brand img { width:clamp(29px,2.13vw,56px); height:auto; filter:drop-shadow(0 0 12px var(--cyan-a)) }
 [data-view="panel"] .brand img { filter:hue-rotate(18deg) drop-shadow(0 0 11px var(--cyan-a)) }
 .brand::after { content:""; margin-left:.78vw; height:1.08em; width:1px; background:var(--line-2) }
-#boardNav { height:100%; display:flex; align-items:stretch; flex:1; max-width:60vw; min-width:0 }
-#boardNav a {
-  flex:auto; position:relative; display:flex; align-items:center; justify-content:center; gap:.44em;
-  font-size:clamp(13px,1vw,24px); color:var(--text); transition:color .18s, background-color .2s;
-}
-#boardNav a span { display:none; font:500 .85em/1 var(--digits); color:var(--muted) }
-#boardNav a::after {
-  content:""; position:absolute; height:2px; width:85%; bottom:-1px; background:var(--cyan);
-  box-shadow:0 0 12px 1px var(--cyan); transform:scaleX(0); transition:transform .28s ease-out;
-}
-#boardNav a[aria-current] { color:var(--cyan); font-weight:700; background:linear-gradient(transparent,var(--fill-2)) }
-#boardNav a[aria-current]::after { transform:scaleX(1) }
-#boardNav a:hover, .tool:hover, .connection:hover { background-color:var(--fill-1); color:var(--cyan) }
-#boardNav a:focus-visible { outline-offset:-3px }
+.tool:hover, .connection:hover { background-color:var(--fill-1); color:var(--cyan) }
 .console-tools, .connection, .tool { display:flex; align-items:center; flex:none; justify-content:center }
 .console-tools { margin-left:auto; color:var(--text); gap:.27vw }
 .tool { width:clamp(33px,2.3vw,52px); aspect-ratio:1; font-size:clamp(16px,1.06vw,25px); transition:background .2s,color .2s }
-.menu-trigger { display:none }
 .connection { gap:.55vw; font-size:clamp(12px,.89vw,21px); height:40px }
 .connection .dot { width:.46em; height:.46em }
 .connection .on { background:var(--cyan); animation:none }
@@ -456,14 +441,7 @@ dialog.palette { margin-top:12svh; backdrop-filter:none; overflow:auto }
 .palette input::placeholder { color:var(--muted) }
 .palette .on .pg { color:var(--cyan) }
 .palette-foot { flex-wrap:wrap; gap:8px 16px }
-.beyond-top .topbar { background:var(--topbar-bg),var(--bg) }
-.read-progress { height:1px; box-shadow:none; opacity:.56 }
 [data-view="holo"] .projection { mask-image:radial-gradient(ellipse at center,black 10%,#0008 52%,transparent 72%) }
-@media (min-width:1200px) {
-  #boardNav a { gap:.35em; font-size:clamp(13px,.94vw,24px) }
-  #boardNav a span { display:inline; font-size:.8em; color:var(--muted) }
-  #boardNav a[aria-current] span { color:var(--cyan) }
-}
 @media (min-width:1650px) {
   .card:not(.metric-face,.tile,.analytic,.business-world) { padding:1.35vw }
   .mem .mn, .mem.lead .mn, .gate .gl, .vc-cell span, .ii .tt { font-size:clamp(15px,.95vw,19px) }
@@ -476,7 +454,6 @@ dialog.palette { margin-top:12svh; backdrop-filter:none; overflow:auto }
 }
 @media (max-width:1349px) {
   .topbar { gap:1vw }
-  #boardNav { max-width:unset }
   .signal { display:none }
   .connection { gap:6px }
   .greeting { gap:1.45svh }
@@ -504,9 +481,6 @@ dialog.palette { margin-top:12svh; backdrop-filter:none; overflow:auto }
   .brand img { width:26px }
   .console-tools { gap:1px }
   .console-tools .tool { width:30px }
-  #boardNav a { font-size:12px }
-  #boardNav a span { display:block; position:absolute; top:6px; font:500 10px/1.2 var(--digits) }
-  #boardNav a { padding-top:10px }
   #clockTime { padding:0 .78vw; margin-right:.2vw; font-size:16px }
   .connection span { display:none }
   .connection { width:20px }
@@ -571,20 +545,11 @@ dialog.palette { margin-top:12svh; backdrop-filter:none; overflow:auto }
 @media (max-width:980px) {
   :root { --bar:56px; --edge:clamp(16px,3vw,28px) }
   .topbar { gap:9px; padding-inline:var(--edge) }
-  .menu-trigger { display:flex; margin-left:-8px; color:var(--cyan) }
   .tool { width:39px; font-size:18px }
   .brand { gap:8px }
   .brand::after { display:none }
   .brand img { width:28px }
   #clockTime { padding-inline:14px; margin-inline:12px 6px; font-size:18px }
-  #boardNav { display:none; position:absolute; left:var(--edge); top:calc(100% + 6px); overflow-y:auto;
-    height:auto; max-height:calc(100svh - var(--bar) - 14px); width:min(330px,95%); padding:8px;
-    background:var(--pop-bg); border:1px solid var(--line-2); box-shadow:var(--pop-shadow) }
-  #boardNav.expanded { display:flex; flex-direction:column; animation:pop .18s ease-out }
-  #boardNav a { justify-content:flex-start; flex:none; padding-inline:16px; height:45px; font-size:15px; gap:16px }
-  #boardNav a span { display:inline; color:var(--cyan) }
-  #boardNav a[aria-current] { background:linear-gradient(90deg,var(--fill-2),transparent) }
-  #boardNav a::after { display:none }
   .preferences { right:var(--edge) }
   :is([data-view="holo"],[data-view="panel"]) .overview {
     --scale:14px; --head-scale:18px; --pane-padding:19px; --space:14px;
@@ -861,12 +826,10 @@ body.masked .board-dialog.reading .sens { filter:none; user-select:text }
   .board-ready .home-top, .board-ready .action-bar, .board-ready .wing { animation:enter-board .6s cubic-bezier(.2,.8,.2,1) backwards }
   .board-ready .agenda-wing, .board-ready .metrics-wing { animation-delay:.08s }
   .board-ready .action-bar { animation-delay:.14s }
-  .reveal .dial-progress, .reveal .dial-light { animation-play-state:paused }
-  .reveal.in .dial-progress, .reveal.in .dial-light { animation-play-state:running }
-  .reveal.in .block-head::after { transform-origin:left; animation:enter-rule .65s ease-out both }
+  .board-ready .block .block-head::after { transform-origin:left; animation:enter-rule .65s ease-out both }
   .board-ready .metric-preview .boss-trends__chart>svg,
-  .reveal.in #analyticsPlot .boss-trends__chart>svg { animation:enter-plot .82s cubic-bezier(.26,.53,.18,1) backwards }
-  .board-ready .metric-preview .boss-trends__badge, .reveal.in #analyticsPlot .boss-trends__badge { animation:lamp-on .24s .56s backwards }
+  .board-ready .block #analyticsPlot .boss-trends__chart>svg { animation:enter-plot .82s cubic-bezier(.26,.53,.18,1) backwards }
+  .board-ready .metric-preview .boss-trends__badge, .board-ready .block #analyticsPlot .boss-trends__badge { animation:lamp-on .24s .56s backwards }
   .boss-trends__chart.is-inspecting>svg { animation:none!important }
   @keyframes enter-board { from { opacity:0; transform:translateY(8px) } to { opacity:1; transform:none } }
   @keyframes enter-rule { from { transform:scaleX(0) } to { transform:scaleX(1) } }
@@ -887,4 +850,131 @@ body.masked .board-dialog.reading .sens { filter:none; user-select:text }
 @media (max-width:410px) {
   .ribbon .hl:not(:nth-of-type(3n+1)) { display:none }
   .ribbon .hl:nth-of-type(3n+1) { display:block }
+}
+/* 固定的上下栏之间只显示当前页。 */
+:root { --dock:clamp(76px,9.5dvh,110px); --safe:env(safe-area-inset-bottom,0px); --laser:#80d2ff; --deck:#041530; --rail:#397fbf }
+:root[data-theme=light] { --laser:#0863aa; --deck:#edf8ff; --rail:#5898c2 }
+html,body { height:100%; min-height:0; overflow:hidden; scroll-behavior:auto }
+body main { position:absolute; inset:var(--bar) 0 calc(var(--dock) + var(--safe)); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--rail) transparent }
+main>.block { margin-top:clamp(16px,3vh,42px); padding-bottom:24px }
+main>section:focus { outline:0 }
+@media(min-width:981px) {
+  main>.overview { height:max(590px,calc(100dvh - var(--bar) - var(--dock) - var(--safe) - 40px)); padding-bottom:10px }
+}
+/* 上下框以独立矢量轮廓绘制，线宽不随屏幕比例拉伸。 */
+.topbar {background:none;border:0;padding-inline:2.6vw}
+.brand::after {display:none}
+#pageName {position:absolute;left:50%;top:0;transform:translateX(-50%);height:100%;width:32%;display:grid;place-items:center;font-size:clamp(18px,1.8vw,33px);letter-spacing:.18em;color:var(--ink);text-shadow:0 0 12px #399bff99}
+#boardNav {position:fixed;z-index:25;bottom:var(--safe);left:1.4%;width:97.2%;height:var(--dock);display:grid;grid-template-columns:repeat(4,1fr) 1.38fr repeat(4,1fr);isolation:isolate}
+#boardNav a {position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:clamp(13px,1vw,19px);color:var(--ink-2);letter-spacing:.1em;line-height:1.2;transition:color .18s}
+#boardNav i {font-size:clamp(21px,2.8dvh,35px);color:var(--laser);filter:drop-shadow(0 0 4px #3398ff88)}
+#boardNav a:nth-child(5) {font-weight:650;isolation:isolate;transform:translateY(-3px)}
+#boardNav a:nth-child(5) i {font-size:clamp(26px,3.6dvh,44px)}
+#boardNav a:is(:hover,[aria-current],:focus-visible) {color:var(--ink);text-shadow:0 0 9px #479aff}
+#boardNav a[aria-current] i {color:var(--ink);filter:drop-shadow(0 0 5px #239cff) drop-shadow(0 0 6px #239cff)}
+.optic {position:absolute;pointer-events:none;z-index:-1;overflow:visible;color:var(--laser);filter:drop-shadow(0 0 3px #228dff9c)}
+.optic path {vector-effect:non-scaling-stroke;fill:none;stroke:currentColor;stroke-linejoin:round}
+.optic .outer {fill:var(--deck);fill-opacity:.78;stroke-opacity:.86;stroke-width:1.2}
+.optic .inner {stroke-opacity:.4;stroke-width:.85}
+.optic .edge {stroke-width:2;stroke:#c0eeff;filter:drop-shadow(0 0 3px #309cff)}
+[data-theme=light] .optic .edge {stroke:var(--laser)}
+.optic .trace {stroke-width:1.5;stroke-dasharray:6 94;stroke:#efffff;filter:drop-shadow(0 0 3px #00bfff)}
+.topbar>.optic {inset:6% 1%;width:98%;height:88%}
+#boardNav>.optic {inset:9% 0 8%;width:100%;height:83%}
+#boardNav>.left-frame {grid-column:1 / 5}
+#boardNav>.right-frame {grid-column:6 / 10;transform:scaleX(-1)}
+#boardNav>.home-frame {grid-column:5 / 6;top:2%;height:91%;transition:filter .28s}
+#boardNav:has(a:nth-child(5)[aria-current]) .home-frame {filter:drop-shadow(0 0 5px #258cff)}
+[data-theme=dark] #boardNav:has(a:nth-child(5)[aria-current]) .home-frame .outer {fill:#0b56a4;fill-opacity:.49;stroke-width:1.6}
+#boardNav a:not(:nth-child(5))[aria-current] {background:radial-gradient(ellipse 48% 45% at 50% 50%,#1d8fff52,transparent)}
+@media(prefers-reduced-motion:no-preference) {
+  .optic .trace {animation:edge-pulse 7s linear infinite}
+  .home-frame .trace {animation-duration:4s}
+  [data-frozen] .optic .trace {animation-play-state:paused}
+  @keyframes edge-pulse {to{stroke-dashoffset:-100}}
+}
+@media(max-width:1350px){.topbar .signal{display:none}#pageName{font-size:16px;letter-spacing:.06em}}
+@media(max-width:980px){#pageName,.topbar>.wide-frame{display:none}:root{--dock:72px}.topbar{padding-inline:4%}#boardNav{left:1%;width:98%}#boardNav a{font-size:clamp(11px,2.7vw,13px);letter-spacing:0;white-space:nowrap}#boardNav i{font-size:19px}#boardNav a:nth-child(5) i{font-size:23px}}
+@media(min-width:981px){.topbar>.compact-frame{display:none}}
+[data-theme=dark] { --cyan:#7bd0ff; --ink:#edf6ff; --ink-2:#c0daf6; --ink-3:#94b3d6; --pop-bg:#061831; --panel-solid:#06162e; --panel:#031533e6; --panel-2:#0a2546ee; --bg:#020b1d }
+[data-theme=dark] .brand img {filter:hue-rotate(22deg) drop-shadow(0 0 7px #469eff66)}
+#boardNav i {line-height:1}
+#boardNav a:nth-child(5) {padding-bottom:3px}
+@media(min-width:981px) and (max-height:750px) {
+ main>.overview {height:max(544px,calc(100dvh - var(--bar) - var(--dock) - var(--safe) - 40px))}
+}
+@media(min-width:981px) {
+  [data-view=holo] .overview .wing:not(.central-wing) {margin-block:2.4svh 2svh}
+  [data-view=holo] .metric-preview .boss-trends__bar {column-gap:5px}
+  [data-view=holo] .metric-preview .boss-trends__legend {column-gap:6px}
+}
+@media(min-width:981px) and (max-height:800px) {
+  [data-view=panel] .overview {padding-block:1.35svh;row-gap:1.4svh}
+  [data-view=panel] .metrics-wing .metric-preview {padding-top:5px}
+  [data-view=panel] .metrics-wing .boss-trends {gap:5px}
+  [data-view=holo] .metric-preview .boss-trends__unit {display:none}
+}
+[data-theme=dark] #atmosphere {opacity:.48}
+[data-theme=dark] body:has(#sec-hero:not([hidden])) #atmosphere {opacity:.85}
+/* 只在标题栏能完整显示当前页名时收起正文重复标题。 */
+@media(min-width:981px) {
+  main>.block {margin-top:14px;padding-bottom:14px}
+  .block .block-head {margin-bottom:14px;min-height:26px}
+  .block .block-head h2 {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .block .block-head::after {flex:1}
+  .intel-grid {min-height:calc(100dvh - var(--bar) - var(--dock) - 68px)}
+  #newsPanel,.intel-side .sector-card {display:flex;flex-direction:column}
+  #intelList {flex:1 1 auto;height:max(365px,calc(100dvh - var(--bar) - var(--dock) - 178px));max-height:none}
+  .intel-side .sector-card {flex:1}
+  .sector-card .sector-wrap {flex:1;grid-template-columns:44% minmax(0,1fr)}
+  .sector-wrap #sectorPolar {width:100%;height:auto;max-height:290px}
+  #sec-intel .card {padding:22px 24px}
+}
+#intelList .ii {border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;flex:none}
+#intelList .ii:hover {background:var(--fill-2);transform:none}
+#intelList .tt {font-size:16px;letter-spacing:.02em}
+#intelList .sm {font-size:14px;line-height:1.65}
+#intelList .fresh {border:0;padding:0;font:inherit}
+#intelList .ii::before {width:2px}
+#intelList .ii:not(.high)::before {opacity:.42}
+#intelList .ii.high {background:linear-gradient(90deg,#ff827e09,transparent)}
+#intelList {gap:2px;scrollbar-gutter:stable}
+#sectorPolar .area {fill:color-mix(in srgb,var(--cyan) 14%,transparent)}
+@media(prefers-reduced-motion:no-preference) {
+  #boardNav a[aria-current] i {animation:activate-icon .32s ease-out}
+  @keyframes activate-icon {from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:none}}
+}
+/* 光场与实时画布分层，光心跟随画布的投影位置。 */
+[data-theme=dark][data-view=holo] .world::after {
+  content:''; position:absolute; pointer-events:none; inset:46% 0 -16%;
+  background:url(/photons.png) center / 100% 100% no-repeat;
+  mix-blend-mode:screen; opacity:.76; mask-image:radial-gradient(ellipse 54% 52% at 50% 59%,black 46%,transparent);
+}
+[data-theme=dark][data-view=holo] .projection {opacity:.35}
+@media(min-width:981px) { [data-theme=dark][data-view=holo] .world {bottom:10%} }
+@media(max-width:980px) { .overview .wing:not(.central-wing), [data-view=panel] .overview .central-wing {overflow:clip} }
+@media(prefers-reduced-motion:no-preference) {
+  [data-theme=dark][data-view=holo] .world::after {animation:light-field 5s ease-in-out infinite alternate}
+  @keyframes light-field {from{opacity:.46}to{opacity:.88}}
+}
+
+#boardNav:has(a:nth-child(5)[aria-current]) .nav-light {top:5%}
+/* 光标沿导航网格移动，跨页时保留当前位置。 */
+#boardNav .nav-light {
+  display:block;position:absolute;inset:11% 22% auto;height:2px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,#37bdff 30%,white,#37bdff 70%,transparent);
+  filter:drop-shadow(0 0 5px #63cfff);
+}
+@media (prefers-reduced-motion:no-preference) {
+  [data-theme=dark][data-view=holo] .world::before {
+    content:'';position:absolute;pointer-events:none;left:14%;width:72%;top:86.5%;height:13%;
+    border-radius:50%;border:1px solid #66daff;box-shadow:0 0 8px #3797ff,inset 0 0 6px #3797ff;
+    animation:project-wave 4.6s ease-out infinite;
+  }
+  @keyframes project-wave {
+    0% {opacity:0;transform:scale(.18)}
+    18% {opacity:.62}
+    85%,100% {opacity:0;transform:scale(1.12)}
+  }
+  [data-frozen] .world::before,[data-frozen] .world::after {animation-play-state:paused!important}
 }

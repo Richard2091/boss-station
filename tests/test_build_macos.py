@@ -53,7 +53,7 @@ class MacBuild(unittest.TestCase):
         core = {"__init__", "agenda", "api", "chamber", "cli", "desktop", "intel", "library", "store"}
         main = {"index.html", "app.js", "styles.css"}
         shared = {"earth.js", "globe.js", "mark.svg", "atmosphere.js", "instruments.js", "trends.css",
-                  "trends.js", "advisors.png", "cockpit.js", "cockpit.css"}
+                  "trends.js", "advisors.png", "cockpit.js", "cockpit.css", "frames.css", "photons.png"}
         expected = {f"core/{name}.py": f"core/{name}.py" for name in core}
         expected.update({f"web/{name}": f"web/{name}" for name in main})
         expected.update({f"web/desktop/{name}": f"web/{name}" for name in shared})

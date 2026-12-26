@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/trends.css">
   <link rel="stylesheet" href="/cockpit.css">
+  <link rel="stylesheet" href="/frames.css">
   <script defer src="/atmosphere.js"></script>
   <script defer src="/earth.js"></script>
   <script defer src="/globe.js"></script>
@@ -39,21 +40,22 @@
     <div class="boot-skip">点击或按任意键跳过</div>
   </div>
   <header class="topbar" id="top">
-    <button class="tool menu-trigger" type="button" id="showNav" aria-expanded="false" aria-controls="boardNav" aria-label="展开分区导航" data-icon="menu"></button>
-    <a href="#sec-hero" class="brand" aria-label="返回工作台顶部">
+    <svg aria-hidden="true" class="optic wide-frame" viewBox="0 0 1440 80" preserveAspectRatio="none">
+      <path class="outer" d="M3 22L18 7H287L304 21H458L477 3H963L994 15H1036L1053 7H1422L1437 22V56L1420 72H991L978 61L958 75H482L462 61L449 72H20L3 56Z"/>
+      <path class="inner" d="M9 25L22 13H178L190 24H277L293 36H445L477 70H963L995 36H1020M1053 13H1418L1431 25V53L1417 66H1053L1042 60H998M451 56H332L320 66H23L9 53ZM480 9H960L986 39L958 70H482L454 39ZM361 29H430M1003 29H1026M654 75L663 80H777L786 75"/>
+      <path class="edge" d="M3 39V22L18 7H105M1335 7H1422L1437 22V39M450 32L477 3H519M921 3H963L990 32M466 61L482 75H555M885 75H958L974 61M675 75H765M403 36H433M1007 36H1020"/>
+      <path class="trace" pathLength="100" d="M3 22L18 7H287L304 21H458L477 3H963L994 15H1036L1053 7H1422L1437 22V56L1420 72H991L978 61L958 75H482L462 61L449 72H20L3 56Z"/>
+    </svg>
+    <svg aria-hidden="true" class="optic compact-frame" viewBox="0 0 390 80" preserveAspectRatio="none">
+      <path class="outer" d="M3 20L14 6H376L387 20V60L376 74H14L3 60Z"/>
+      <path class="inner" d="M7 23L17 11H373L383 23V57L373 69H17L7 57Z"/>
+      <path class="edge" d="M3 38V20L14 6H50M340 6H376L387 20V38M150 74H240"/>
+      <path class="trace" pathLength="100" d="M3 20L14 6H376L387 20V60L376 74H14L3 60Z"/>
+    </svg>
+    <a href="#sec-hero" class="brand" aria-label="返回今日总览">
       <img src="/mark.svg" width="40" height="44" alt=""><strong id="company">老板工作台</strong>
     </a>
-    <nav id="boardNav" aria-label="工作台分区">
-      <a href="#sec-hero" aria-current="location">顶部</a>
-      <a href="#sec-value" title="01　为您做了什么"><span>01</span>为您做了什么</a>
-      <a href="#sec-agenda" title="02　今日议程"><span>02</span>今日议程</a>
-      <a href="#sec-intel" title="03　情报雷达"><span>03</span>情报雷达</a>
-      <a href="#sec-live" title="04　实时神经流"><span>04</span>实时神经流</a>
-      <a href="#sec-gates" title="05　三道闸门"><span>05</span>三道闸门</a>
-      <a href="#sec-metrics" title="06　经营指标"><span>06</span>经营指标</a>
-      <a href="#sec-decide" title="07　决策台"><span>07</span>决策台</a>
-      <a href="#sec-audit" title="08　留痕与能力"><span>08</span>留痕与能力</a>
-    </nav>
+    <strong id="pageName" aria-live="polite">今日总览</strong>
     <div class="console-tools">
       <button type="button" class="connection" data-open="hubDialog" title="查看本机连接状态" aria-label="查看本机连接状态">
         <svg class="signal" viewBox="0 0 88 30" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
@@ -80,7 +82,6 @@
       <a class="detail-link" href="/details.html#home" hidden><i data-icon="layers"></i>分项查看</a>
       <button type="button" id="replay"><i data-icon="replay"></i>重播开场自检</button>
     </div>
-    <i class="read-progress" aria-hidden="true"></i>
   </header>
   <div class="connection-error" role="alert" id="syncError" hidden><span>与本机服务的连接中断，重试中…</span><button type="button" id="retry">重新连接</button></div>
   <main>
@@ -310,12 +311,41 @@
       <div class="card"><div class="card-head"><h3>本机能力</h3><span class="mini">都在这台电脑上</span></div><div id="caps"></div></div>
     </div>
   </section>
-  </main>
   <footer class="foot">
     <span id="footVer">老板工作台 · 只读视图 · 写操作请回工作助手对话（草稿闸门）</span>
     <span class="foot-links"><span id="footSync">—</span><a href="/health" target="_blank" rel="noopener">健康检查</a><a href="/api/overview" target="_blank" rel="noopener">原始数据</a></span>
-    <a class="to-top" href="#sec-hero" aria-label="回到顶部" title="回到顶部" data-icon="up"></a>
+    <a class="to-top" href="#sec-hero" aria-label="返回首页" title="返回首页" data-icon="up"></a>
   </footer>
+  </main>
+  <nav id="boardNav" aria-label="工作台页面">
+    <a href="#sec-value" title="为您做了什么"><i data-icon="team"></i>团队</a>
+    <a href="#sec-agenda" title="今日议程"><i data-icon="calendar"></i>日程</a>
+    <a href="#sec-intel" title="情报雷达"><i data-icon="radar"></i>情报</a>
+    <a href="#sec-live" title="实时神经流"><i data-icon="message"></i>消息</a>
+    <a href="#sec-hero" title="今日总览"><i data-icon="home"></i>首页</a>
+    <a href="#sec-gates" title="三道闸门"><i data-icon="shield"></i>闸门</a>
+    <a href="#sec-metrics" title="经营指标"><i data-icon="trend"></i>经营</a>
+    <a href="#sec-decide" title="决策台"><i data-icon="draft"></i>决策</a>
+    <a href="#sec-audit" title="留痕与能力"><i data-icon="brief"></i>留痕</a>
+    <svg aria-hidden="true" class="optic left-frame" viewBox="0 0 600 80" preserveAspectRatio="none">
+      <path class="outer" d="M4 20L21 2H570L596 63L582 78H21L4 61Z"/>
+      <path class="inner" d="M9 25L25 7H566L590 62L579 73H25L9 57ZM150 16V64M300 16V64M450 16V64"/>
+      <path class="edge" d="M4 37V20L21 2H73M4 50V61L21 78H46M508 2H570L576 16M596 63L582 78H566"/>
+      <path class="trace" pathLength="100" d="M4 20L21 2H570L596 63L582 78H21L4 61Z"/>
+    </svg>
+    <svg aria-hidden="true" class="optic home-frame" viewBox="0 0 200 80" preserveAspectRatio="none">
+      <path class="outer" d="M5 14L18 2H182L195 14L166 78H34Z"/>
+      <path class="inner" d="M12 15L22 7H178L188 15L162 73H38Z"/>
+      <path class="edge" d="M5 14L18 2H48M152 2H182L195 14M28 65L34 78H60M140 78H166L172 65M74 2H126"/>
+      <path class="trace" pathLength="100" d="M5 14L18 2H182L195 14L166 78H34Z"/>
+    </svg>
+    <svg aria-hidden="true" class="optic right-frame" viewBox="0 0 600 80" preserveAspectRatio="none">
+      <path class="outer" d="M4 20L21 2H570L596 63L582 78H21L4 61Z"/>
+      <path class="inner" d="M9 25L25 7H566L590 62L579 73H25L9 57ZM150 16V64M300 16V64M450 16V64"/>
+      <path class="edge" d="M4 37V20L21 2H73M4 50V61L21 78H46M508 2H570L576 16M596 63L582 78H566"/>
+      <path class="trace" pathLength="100" d="M4 20L21 2H570L596 63L582 78H21L4 61Z"/>
+    </svg>
+  </nav>
   <dialog class="board-dialog" id="hubDialog" aria-labelledby="hubTitle">
     <header><h2 id="hubTitle">数据中枢</h2><button class="tool" type="button" data-close data-icon="close" aria-label="关闭"></button></header>
     <div class="chips" id="chips">
