@@ -12,6 +12,8 @@ import time
 import unittest
 from pathlib import Path
 
+from tools.build_macos import WEB
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -32,13 +34,15 @@ class LocalServer(unittest.TestCase):
                 self.assertTrue(control.exists())
                 info = json.loads(control.read_text(encoding="utf-8"))
 
-                def call(path, method="GET", status=200, headers=None):
+                def call(path, method="GET", status=200, headers=None, mime=None):
                     con = http.client.HTTPConnection("127.0.0.1", info["port"], timeout=5)
                     try:
                         con.request(method, path, headers=headers or {})
                         r = con.getresponse()
                         self.assertEqual(status, r.status, path)
                         self.assertEqual(r.getheader("Cache-Control"), "no-store")
+                        if mime:
+                            self.assertEqual(r.headers.get_content_type(), mime, path)
                         raw = r.read()
                         return json.loads(raw) if "json" in r.getheader("Content-Type") else raw
                     finally:
@@ -47,7 +51,16 @@ class LocalServer(unittest.TestCase):
                 self.assertTrue(health["local_only"])
                 self.assertEqual(health["app"], "boss-station")
                 self.assertEqual(health["instance"], info["instance"])
-                for route in ["/", "/app.js", "/styles.css", "/api/brief", "/api/team", "/api/intel", "/api/agenda",
+                types = {".html": "text/html", ".js": "application/javascript", ".css": "text/css",
+                         ".svg": "image/svg+xml", ".png": "image/png"}
+                for name in WEB:
+                    with self.subTest(asset=name):
+                        source = ROOT / "web/desktop" / name
+                        raw = call("/" + name, mime=types[source.suffix])
+                        self.assertTrue(raw)
+                        self.assertEqual(raw, source.read_bytes())
+                self.assertEqual(call("/"), call("/index.html"))
+                for route in ["/api/brief", "/api/team", "/api/intel", "/api/agenda",
                               "/api/metrics", "/api/audit", "/api/proactive", "/api/snapshot", "/api/drafts"]:
                     self.assertTrue(call(route))
                 self.assertGreaterEqual(call("/api/overview")["knowledge"]["builtin"], 7)

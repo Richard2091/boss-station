@@ -25,7 +25,7 @@ from playwright.sync_api import expect, sync_playwright
 from accept_macos import check, fetch
 
 PROJECT = Path(__file__).resolve().parents[1]
-PAGES = dict(home="首页", agenda="日程待办", metrics="经营分析", intel="情报雷达",
+PAGES = dict(home="今日总览", agenda="日程待办", metrics="经营分析", intel="情报雷达",
              knowledge="公司知识库", drafts="草稿决策", team="专家团队", audit="操作记录")
 APP = "$HOME/Library/Application Support/老板工作台"
 ENTRY = f'"{APP}/工作台"'
@@ -148,7 +148,7 @@ class Dashboard:
             route.abort()
 
     def ready(self, key):
-        expect(self.loc("nav a[aria-current=page]")).to_have_attribute("data-page", key)
+        expect(self.loc("#navigation a[href][aria-current=page]")).to_have_attribute("data-page", key)
         expect(self.loc("main")).to_have_attribute("aria-busy", "false")
         expect(self.loc("#status")).to_have_text("本机已连接")
         expect(self.loc("main h1")).to_be_visible()
@@ -158,7 +158,7 @@ class Dashboard:
     def navigate(self, key):
         if self.loc(".hamburger").is_visible():
             self.loc(".hamburger").click()
-        self.loc(f'nav a[data-page="{key}"]').click()
+        self.loc(f'#navigation a[href][data-page="{key}"]').click()
         self.ready(key)
 
     def copy(self, item, *expected):
@@ -180,12 +180,21 @@ class Dashboard:
         expect(self.loc(".stat")).to_have_count(4)
         expect(self.loc(".hero")).to_contain_text("从一份晨报开始")
         expect(self.loc(".stat strong")).to_have_text(["0项", "0项", "0份", "0条"])
-        expect(self.loc("html")).to_have_attribute("data-theme", "light")
-        self.loc("#theme").click()
-        p.reload(wait_until="load")
-        self.ready("home")
         expect(self.loc("html")).to_have_attribute("data-theme", "dark")
-        self.loc("#theme").click()
+        for theme in ("light", "dark"):
+            self.loc("#theme").click()
+            expect(self.loc("html")).to_have_attribute("data-theme", theme)
+            p.reload(wait_until="load")
+            self.ready("home")
+            expect(self.loc("html")).to_have_attribute("data-theme", theme)
+        expect(self.loc(".hamburger")).not_to_be_visible()
+        expect(self.loc("#navigation a[href]")).to_have_count(len(PAGES))
+        expect(self.loc("#navigation button")).to_have_count(1)
+        self.loc('#navigation button[data-action="palette"]:not([href])').click()
+        expect(self.loc("#lookup")).to_be_visible()
+        p.keyboard.press("Escape")
+        expect(self.loc("#dialog")).not_to_be_visible()
+        self.ready("home")
         self.loc('[data-action="morning"]').click()
         expect(self.loc("#dialog")).to_contain_text("尚未导入经营报表")
         self.copy(self.loc('#dialog [data-action="copy"]'), ENTRY, "brief --kind morning")
@@ -482,6 +491,8 @@ class Dashboard:
         for width in widths:
             self.page.set_viewport_size({"width": width, "height": 820})
             menu = self.loc(".hamburger")
+            if width <= 390:
+                expect(menu).to_be_visible()
             if menu.is_visible():
                 menu.press("Enter")
                 self.loc('#rail [data-action="help"]').press("Enter")
@@ -494,7 +505,7 @@ class Dashboard:
                 self.navigate(key)
                 size = self.page.evaluate("() => document.documentElement.scrollWidth")
                 check(size <= width + 1, f"{PAGES[key]}在 {width} 像素宽时溢出至 {size} 像素")
-                buttons = self.loc('main button, nav a, #top button').evaluate_all("""buttons => buttons.map(
+                buttons = self.loc('main button, #navigation a, #navigation button, #top button').evaluate_all("""buttons => buttons.map(
                     b=>b.getAttribute('aria-label')||b.textContent||'').filter(s=>!s.trim()||/[A-Za-z]/.test(s))""")
                 check(not buttons, f"{PAGES[key]}存在未命名或未中文化的按钮 {buttons}")
             print(f"通过 {width} 像素宽度下的八页导航和布局检查", flush=True)

@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 2000" preserveAspectRatio="none">
+  <!-- 上下两套配色共用同一组舱体，透明区域露出窗外景色。 -->
+  <style>
+    .night {
+      --well:#020611; --gasket:#060e1d; --panel:#0c192f; --seam:#172d4e;
+      --edge:#345980; --line:#6da3db; --lamp:#89daff; --glow:#198bff;
+      --steel:url(#steelNight); --deck:url(#deckNight); --reflection:url(#blue);
+      --amber:#ffb450; --core:#ffe3a5; --warm:url(#gold);
+    }
+    .day {
+      --well:#6583a7; --gasket:#9dbbd6; --panel:#d9e8f7; --seam:#b3cce7;
+      --edge:#f8fcff; --line:#fff; --lamp:#faffff; --glow:#1388de;
+      --steel:url(#steelDay); --deck:url(#deckDay); --reflection:url(#cyan);
+      --amber:#31bfff; --core:#edfeff; --warm:url(#cyan);
+    }
+    .well { fill:var(--well) }
+    .seal { fill:var(--gasket) }
+    .panel { fill:var(--panel) }
+    .steel { fill:var(--steel) }
+    .groove { fill:none;stroke:var(--well) }
+    .seam { fill:none;stroke:var(--seam) }
+    .edge { fill:none;stroke:var(--edge) }
+    .line { fill:none;stroke:var(--line) }
+    .lit { fill:var(--lamp) }
+    .beam { fill:var(--reflection) }
+  </style>
+  <defs>
+    <linearGradient id="steelNight" x2="0" y2="1">
+      <stop stop-color="#314966"/><stop offset=".045" stop-color="#192b46"/>
+      <stop offset=".19" stop-color="#0c1b31"/><stop offset=".55" stop-color="#081426"/>
+      <stop offset=".83" stop-color="#132846"/><stop offset=".9" stop-color="#20395a"/>
+      <stop offset=".93" stop-color="#071020"/><stop offset="1" stop-color="#030815"/>
+    </linearGradient>
+    <linearGradient id="steelDay" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".06" stop-color="#e5effa"/>
+      <stop offset=".26" stop-color="#d2e4f6"/><stop offset=".66" stop-color="#f7fdff"/>
+      <stop offset=".89" stop-color="#c4daf0"/><stop offset=".91" stop-color="#fff"/>
+      <stop offset=".94" stop-color="#99b6d6"/><stop offset="1" stop-color="#83a5ca"/>
+    </linearGradient>
+    <linearGradient id="deckNight" x2="0" y2="1">
+      <stop stop-color="#122641"/><stop offset=".11" stop-color="#07172d"/>
+      <stop offset=".4" stop-color="#040a17"/><stop offset=".89" stop-color="#0b182d"/>
+      <stop offset="1" stop-color="#040a14"/>
+    </linearGradient>
+    <linearGradient id="deckDay" x2="0" y2="1">
+      <stop stop-color="#b4cfed"/><stop offset=".12" stop-color="#e5f6ff"/>
+      <stop offset=".36" stop-color="#c8dff5"/><stop offset=".64" stop-color="#9ebbd9"/>
+      <stop offset="1" stop-color="#e3f0ff"/>
+    </linearGradient>
+    <radialGradient id="gold">
+      <stop stop-color="#ffb445" stop-opacity=".86"/><stop offset=".34" stop-color="#ff9427" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#ff7b19" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cyan">
+      <stop stop-color="#e6ffff"/><stop offset=".37" stop-color="#38c5ff" stop-opacity=".53"/>
+      <stop offset="1" stop-color="#26a4ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blue">
+      <stop stop-color="#60cbff"/><stop offset=".23" stop-color="#1986ff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#005eff" stop-opacity="0"/>
+    </radialGradient>
+    <g id="bolt">
+      <circle r="4" class="well" stroke="var(--seam)"/>
+      <circle r="2.1" class="steel"/><path d="M-1 1L1-1" class="edge"/>
+    </g>
+    <g id="vent">
+      <path d="M0 0h5l-5 13h-5z" class="well"/><path d="M5 0L0 13h-5" class="edge" opacity=".6"/>
+    </g>
+    <g id="vents">
+      <use xlink:href="#vent"/><use xlink:href="#vent" x="9"/><use xlink:href="#vent" x="18"/>
+      <use xlink:href="#vent" x="27"/><use xlink:href="#vent" x="36"/><use xlink:href="#vent" x="45"/>
+    </g>
+    <g id="strip">
+      <rect x="-7" y="-8" width="114" height="16" rx="4" class="well" stroke="var(--seam)"/>
+      <rect x="-2" y="-4" width="104" height="8" rx="1.5" fill="var(--amber)" opacity=".64"/>
+      <ellipse cx="50" rx="96" ry="27" fill="var(--warm)"/>
+      <ellipse cx="50" rx="74" ry="11" fill="var(--warm)"/>
+      <path d="M0-2H100V2H0z" fill="var(--core)"/>
+    </g>
+    <g id="pilot">
+      <rect x="-4" y="-4" width="35" height="8" class="well"/>
+      <ellipse cx="14" rx="47" ry="15" class="beam"/>
+      <path d="M0-1.4h27v2.8H0z" class="lit"/>
+    </g>
+
+    <!-- 舷窗立柱和顶角斜梁 -->
+    <g id="wall">
+      <path d="M0 0H336L424 73 100 220 59 275 47 652 86 743 0 790Z" class="well"/>
+      <path d="M0 230L94 210 53 270 42 657 85 740 0 782Z" class="panel"/>
+      <path d="M94 213L55 273 44 652 84 740" class="edge" stroke-width="2"/>
+      <path d="M0 266L42 251 29 665 0 708Z" class="seal" stroke="var(--edge)"/>
+      <path d="M0 279L26 266 20 422 0 442ZM0 466L19 449 14 608 0 625Z" class="steel"/>
+      <path d="M35 293L25 638" class="groove" stroke-width="6"/>
+      <path d="M34 302L32 365M27 562L26 600" stroke="var(--glow)" stroke-width="2"/>
+      <path d="M0 0H292L0 137Z" class="steel"/>
+      <path d="M0 78H61L158 31H220L0 131Z" class="well"/>
+      <path d="M0 72H57L156 25H235M0 118L85 78" class="seam" stroke-width="2"/>
+      <g transform="translate(-32 203) rotate(-24)">
+        <path d="M0-62H423V51H0Z" class="well"/>
+        <path d="M0-58H404V-46H0Z" class="steel"/>
+        <path d="M0 36H395V47H0Z" class="steel"/>
+        <path d="M0 49H371L391 34" class="edge" stroke-width="2"/>
+        <path d="M0 40H83L92 36H218L227 40H329" class="line" opacity=".5"/>
+        <path d="M0-37H338L357-21V8L337 27H0Z" class="steel" stroke="var(--seam)" stroke-width="2"/>
+        <path d="M0-29H96L109-16V8L97 19H0Z" class="seal"/>
+        <path d="M0-26H93L105-15V6L93 16H0Z" class="panel"/>
+        <use xlink:href="#vents" x="32" y="-11"/>
+        <path d="M109-30H272L285-17V7L273 19H109L120 6V-16Z" class="seal" stroke="var(--seam)"/>
+        <path d="M124-22H268L277-14V5L270 12H124Z" class="panel"/>
+        <path d="M277-35L293-20V9L277 24M303-35L318-20V9L303 24" class="groove" stroke-width="4"/>
+        <use xlink:href="#strip" transform="translate(145 -4) scale(1.12 1)"/>
+        <use xlink:href="#strip" transform="translate(306 7) rotate(-90) scale(.24 .9)"/>
+        <use xlink:href="#bolt" x="98" y="-22"/><use xlink:href="#bolt" x="333" y="8"/>
+        <use xlink:href="#pilot" x="59" y="40"/>
+      </g>
+    </g>
+    <!-- 顶部承力框与嵌灯 -->
+    <g id="roof">
+      <path d="M268 0H800V98H415L385 78H348Z" class="well"/>
+      <path d="M275 0L350 75H389L422 94H800" class="edge"/>
+      <path d="M288 0H800V90H425L397 71H356Z" class="steel"/>
+      <path d="M301 0L367 65H401L430 84H800" class="groove" stroke-width="5"/>
+      <path d="M311 0L370 60H405L431 79H800" class="line" opacity=".44"/>
+      <path d="M324 0H800V76H437L410 51H375Z" class="well"/>
+      <path d="M336 0H800V22H404L391 32H368Z" class="panel" stroke="var(--seam)"/>
+      <path d="M367 0H800V13H406L391 24Z" class="seal"/>
+      <path d="M403 27H566L597 66H443Z" class="steel" stroke="var(--seam)"/>
+      <path d="M423 33H533L554 55H449Z" class="well"/>
+      <use xlink:href="#pilot" transform="translate(359 15) rotate(45) scale(.64 1)"/>
+      <use xlink:href="#strip" transform="translate(456 44) scale(.54 .63)"/>
+      <use xlink:href="#vents" transform="translate(513 58) scale(.7 .58)"/>
+      <use xlink:href="#bolt" x="408" y="40"/>
+      <path d="M318 28L352 62" stroke="var(--amber)" opacity=".67"/>
+      <path d="M461 86H483M502 86H511M523 86H527" class="edge" stroke-width="2"/>
+    </g>
+    <!-- 远端窗沿、控制台和向前汇聚的导轨 -->
+    <g id="console">
+      <path d="M0 748L159 723 469 707H800V1000H0Z" fill="var(--deck)"/>
+      <path d="M0 748L159 723 469 707H800V718H470L168 737 0 766Z" class="steel"/>
+      <path d="M0 748L159 723 469 707H800" class="edge" stroke-width="2"/>
+      <path d="M0 771L168 739 473 719H800" class="groove" stroke-width="4"/>
+      <path d="M0 803L212 750 485 725H800M0 874L280 782 505 745H800M0 922L310 808 534 763H800" class="seam" stroke-width="2"/>
+      <path d="M0 816L221 755 477 731 283 761 9 856H0Z" class="well"/>
+      <path d="M0 821L219 759 361 746 247 767 0 847Z" class="steel"/>
+      <path d="M0 834L224 765 278 756" class="edge" stroke-width="2"/>
+      <path d="M0 863L292 763 451 737 278 773 0 883Z" class="well"/>
+      <path d="M0 889L284 779 481 738 297 787 0 908Z" class="steel"/>
+      <path d="M0 926L309 799 473 752 329 807 0 971Z" class="well" stroke="var(--seam)" stroke-width="2"/>
+      <path d="M0 984L330 816 490 753 362 819 71 1000H0Z" class="steel"/>
+      <path d="M0 994L335 818 478 759" class="edge"/>
+      <path d="M82 1000L357 825 514 754 374 835 151 1000ZM230 1000L395 843 539 755 422 844 303 1000Z" class="well"/>
+      <path d="M96 1000L359 830 489 769M220 1000L393 838 534 753M343 1000L452 846 561 757M605 1000L663 816 702 753" class="seam" stroke-width="2"/>
+      <path d="M387 1000L476 846H800V1000Z" class="seal" stroke="var(--seam)" stroke-width="2"/>
+      <path d="M430 1000L491 874H800M445 1000L502 883H800" class="groove" stroke-width="4"/>
+      <path d="M0 773L131 749 178 755 0 807Z" class="steel" stroke="var(--edge)"/>
+      <path d="M0 780L110 758 130 760 0 794Z" class="well"/>
+      <use xlink:href="#strip" transform="translate(14 784) rotate(-13) scale(.65 .56)"/>
+      <use xlink:href="#pilot" transform="translate(39 882) rotate(-22) scale(1.62 1)"/>
+      <use xlink:href="#pilot" transform="translate(267 743) rotate(-5) scale(1.3 .66)"/>
+      <use xlink:href="#pilot" transform="translate(493 714) scale(1.55 .56)"/>
+      <use xlink:href="#strip" transform="translate(387 763) rotate(-14) scale(.39 .38)"/>
+      <path d="M18 942L77 913M91 906L98 902M107 898L114 894M122 890L129 886" stroke="var(--amber)" stroke-width="2" opacity=".66"/>
+      <path d="M419 814L486 764 596 746H800V814Z" class="seal" stroke="var(--seam)"/>
+      <path d="M440 810L494 770 596 752H800V810Z" class="steel"/>
+      <path d="M472 802L507 775 607 757H800V802Z" class="well"/>
+      <path d="M487 798L517 779 618 761H800" class="seam" stroke-width="2"/>
+      <use xlink:href="#vents" transform="translate(532 781) skewX(-35) scale(1 .74)"/>
+      <use xlink:href="#pilot" transform="translate(635 775) scale(1.7 .73)"/>
+      <path d="M730 798L737 770H800V798Z" class="panel"/>
+    </g>
+    <g id="half">
+      <use xlink:href="#wall"/>
+      <use xlink:href="#roof"/>
+      <use xlink:href="#console"/>
+    </g>
+    <clipPath id="bounds"><rect width="1600" height="1000"/></clipPath>
+    <g id="cabin" clip-path="url(#bounds)">
+      <use xlink:href="#half"/>
+      <use xlink:href="#half" transform="translate(1600 0) scale(-1 1)"/>
+      <ellipse cx="800" cy="730" rx="292" ry="44" class="beam" opacity=".36"/>
+      <path d="M656 717H944" stroke="var(--glow)" stroke-width="1.5" opacity=".8"/>
+      <path d="M757 717H843" stroke="var(--lamp)" stroke-width="2"/>
+      <ellipse cx="800" cy="716" rx="130" ry="10" class="beam"/>
+      <ellipse cx="800" cy="94" rx="166" ry="10" class="beam" opacity=".52"/>
+    </g>
+  </defs>
+  <use class="night" xlink:href="#cabin"/>
+  <use class="day" y="1000" xlink:href="#cabin"/>
+</svg>

@@ -26,7 +26,9 @@ RUNTIMES = {
     "x86_64": ("x86_64", "f42a1c210e73a27dcbecb5bafc0ef6733b5d9f2606c73fc714ecef3e3428cfc0"),
 }
 CORE = "__init__ agenda api chamber cli desktop intel library store".split()
-WEB = "index.html app.js styles.css globe.js instruments.js mark.svg".split()
+WEB = ("index.html app.js styles.css globe.js instruments.js mark.svg "
+       "atmosphere.js holograms.js orbit.js daylight.css daylight.png advisors.png "
+       "canopy.svg canopy.css modules.css cockpit.css").split()
 SKILLS = ("boss-station boss-knowledge boss-draft-confirm boss-intel-brief boss-investment-memo "
           "boss-morning-brief boss-schedule chamber-trilingual-speech chamber-weekly-digest").split()
 MEMBERS = ("chairman-office-team-lead executive-secretary message-gatekeeper property-advisor mining-advisor "

@@ -1,0 +1,11 @@
+#canopy {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: url("./canopy.svg") center top / 100% 200% no-repeat;
+}
+
+html[data-theme="light"] #canopy {
+  background-position: center bottom;
+}

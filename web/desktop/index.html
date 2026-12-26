@@ -1,35 +1,48 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="dark light">
   <title>老板工作台</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
-  <script>try { if (localStorage.getItem('boss_workbench_theme') === 'dark') document.documentElement.dataset.theme = 'dark' } catch {}</script>
+  <script>try { if (localStorage.getItem('boss_workbench_theme') === 'light') document.documentElement.dataset.theme = 'light' } catch {}</script>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/canopy.css">
+  <link rel="stylesheet" href="/cockpit.css">
+  <link rel="stylesheet" href="/daylight.css">
+  <link rel="stylesheet" href="/modules.css">
   <script defer src="/instruments.js"></script>
+  <script defer src="/holograms.js"></script>
+  <script defer src="/atmosphere.js"></script>
+  <script defer src="/orbit.js"></script>
   <script defer src="/globe.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
+  <canvas id="atmosphere" aria-hidden="true"></canvas>
+  <div id="canopy" aria-hidden="true"></div>
   <a href="#workspace" class="skip">跳到正文</a>
   <aside id="rail">
-    <a class="brand" href="#home" aria-label="返回工作台首页"><img src="/mark.svg" width="43" height="43" alt=""><strong id="brand">老板工作台</strong></a>
+    <div class="drawer-head"><strong>工作台导航</strong><button class="icon-button" type="button" data-action="menu" aria-label="收起导航"><span data-icon="close"></span></button></div>
     <nav id="navigation" aria-label="工作台页面"></nav>
     <div id="terrain" aria-hidden="true"></div>
     <div class="rail-foot">
       <div class="privacy"><span data-icon="shield"></span><div><strong>本机存储</strong><small>只读看板 · 本机访问</small></div></div>
-      <button type="button" class="helper" data-action="help"><span data-icon="help"></span>使用帮助<span data-icon="right"></span></button>
+      <button type="button" class="drawer-help" data-action="help"><span data-icon="help"></span>使用帮助<span data-icon="right"></span></button>
     </div>
   </aside>
   <button type="button" id="shade" aria-label="收起导航" data-action="menu" hidden></button>
   <div class="shell">
     <header id="top">
       <button type="button" class="icon-button hamburger" data-action="menu" aria-label="展开导航" aria-controls="rail" aria-expanded="false"><span data-icon="menu"></span></button>
-      <div class="crumb"><span class="mark-mini" data-icon="orbit"></span><span class="crumb-root">董事长办公室</span><span data-icon="right"></span><b id="location">首页</b></div>
+      <div class="identity">
+        <a class="brand" href="#home" aria-label="返回工作台首页"><img src="/mark.svg" width="32" height="32" alt=""><strong id="brand">老板工作台</strong></a>
+        <button type="button" class="icon-button helper" data-action="help" title="使用帮助" aria-label="使用帮助"><span data-icon="help"></span></button>
+        <button type="button" class="top-search icon-button" aria-keyshortcuts="Meta+k Control+k" data-action="palette" title="搜索页面与指令" aria-label="搜索页面和指令"><span data-icon="search"></span></button>
+      </div>
+      <div class="plaque"><b id="location">今日总览</b></div>
       <div class="utilities">
-        <button type="button" class="top-search" aria-keyshortcuts="Meta+k Control+k" data-action="palette" aria-label="搜索页面和指令"><span data-icon="search"></span><span>搜索页面与指令</span><kbd aria-hidden="true">⌘</kbd></button>
         <span class="status" id="status" role="status"><i></i>正在连接</span>
         <button type="button" class="icon-button" id="refresh" title="刷新数据" aria-label="刷新数据" data-action="refresh"><span data-icon="refresh"></span></button>
         <button type="button" class="icon-button" id="theme" aria-label="切换深浅色" data-action="theme"></button>
